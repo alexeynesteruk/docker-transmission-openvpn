@@ -14,6 +14,10 @@ Set `OPENVPN_CONFIG` to a comma-separated list of provider profiles. Random sele
 
 Use a Linux Docker environment with TUN support, nftables and connection tracking. Pass `NET_ADMIN` to the container. If the host supplies a TUN device, map `/dev/net/tun` into the container. Confirm that the NAS account owning the download directories has a matching [UID and GID](config-options.md#user-configuration-options). Avoid host networking.
 
+## Podman prerequisites
+
+Use a private Linux network namespace and pass `NET_ADMIN` for routes and nftables. Allow `NET_RAW` for the health probe and `MKNOD` if the container creates its own TUN device. The runtime also needs to support dropping privileges before starting Transmission. Check the [network policy](vpn-networking.md) after startup.
+
 ## Connect another local application
 
 Place the client on the same private Docker bridge and connect to `transmission:9091`. Use independent RPC credentials and grant access to the RPC secret only. Avoid mounting the entire configuration volume into another service.

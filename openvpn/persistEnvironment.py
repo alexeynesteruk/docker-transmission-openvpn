@@ -23,6 +23,7 @@ wanted_variables = {
     'DROP_DEFAULT_ROUTE',
     'GLOBAL_APPLY_PERMISSIONS',
     'LOG_TO_STDOUT',
+    'OPEN_FILES_LIMIT',
     'DISABLE_PORT_UPDATER',
     'TZ',
     'PEER_DNS',

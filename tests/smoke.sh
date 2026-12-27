@@ -55,7 +55,8 @@ PEER
 
 # Exercise both static peer profiles and the usual server-pushed settings.
 peer_options=(--ifconfig 10.77.0.1 10.77.0.2)
-client_options=(-e OPENVPN_PROVIDER=CUSTOM -e SELFHEAL=false)
+client_options=(-e OPENVPN_PROVIDER=CUSTOM -e SELFHEAL=false -e TRANSMISSION_WEB_UI=transmissionic
+  -e OPEN_FILES_LIMIT=4096 -e TRANSMISSION_LOG_LEVEL=INFO -e CONFIG_MOD_VERBOSITY=4)
 daemon_uid=911
 active_profile=/etc/openvpn/custom/default.ovpn
 if [[ ${2:-static} == pull ]]; then
@@ -108,6 +109,14 @@ docker exec "$client" grep -qs '^; status success' "$active_profile" || {
 }
 if [[ ${2:-static} == pull ]]; then
   docker exec "$client" grep -Fx 'nameserver 10.77.0.1' /etc/resolv.conf
+else
+  docker exec "$client" grep -Fx 'verb 4' "$active_profile"
+  docker exec "$client" bash -ec '
+    pid=$(pidof transmission-daemon)
+    grep -Eq "^Max open files +4096 " "/proc/$pid/limits"
+    grep -azFxq -- "--log-level=info" "/proc/$pid/cmdline"
+    test -s /opt/transmission-ui/transmissionic/index.html
+  '
 fi
 docker exec -e HEALTH_CHECK_HOST=vpn-test.invalid "$client" /etc/scripts/healthcheck.sh
 docker exec "$client" bash -ec '

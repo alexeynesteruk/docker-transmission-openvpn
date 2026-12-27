@@ -41,3 +41,20 @@ The VPN server rejected authentication. Check that the provider accepts those cr
 ## Where are settings and torrents stored?
 
 The default home is `/config/transmission-home`. Existing setups with `/data/transmission-home/settings.json` can use the legacy location when the new home lacks settings. Stop the service and back up both volumes before migrating. Environment overrides take precedence over matching saved settings on startup.
+
+## Why does Transmission report too many open files?
+
+Every peer connection and open data, resume or log file uses a descriptor. To inspect the daemon's actual limits, run the following command.
+
+```sh
+docker compose exec transmission sh -c 'grep "Max open files" /proc/$(pidof transmission-daemon)/limits'
+```
+
+The service raises the soft limit at startup. Check whether [OPEN_FILES_LIMIT](config-options.md#open-file-limit) restricts it. If the hard ceiling is too low, adjust `ulimits.nofile` on the Compose service and recreate the container. Choose limits supported by your host.
+
+```yaml
+ulimits:
+  nofile:
+    soft: 65536
+    hard: 65536
+```

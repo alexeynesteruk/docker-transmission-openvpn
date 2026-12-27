@@ -106,6 +106,19 @@ fi''')
         self.assertNotIn('tcp sport', (self.root / 'rules').read_text())
         self.assertEqual((self.root / 'completed files').stat().st_mode & 0o777, 0o700)
 
+    def test_upstream_launch_options_remain_literal(self):
+        self.stub('usr/bin/transmission-daemon',
+                  'echo "$TRANSMISSION_WEB_HOME" >> calls\nprintf "%s\\n" "$@" >> calls')
+        self.run_hook('transmission/start.sh', TRANSMISSION_WEB_UI='transmissionic',
+                      TRANSMISSION_LOG_LEVEL='WARN')
+        self.assertIn('/opt/transmission-ui/transmissionic\n', self.calls.read_text())
+        self.assertIn('--log-level=warn\n', self.calls.read_text())
+        self.calls.write_text('')
+        result = self.run_hook('transmission/start.sh', OPEN_FILES_LIMIT='1; exit 2',
+                               TRANSMISSION_LOG_LEVEL='debug --paused')
+        self.assertIn('Ignoring invalid OPEN_FILES_LIMIT', result.stderr)
+        self.assertNotIn('--paused', self.calls.read_text())
+
     def test_unset_directories_preserve_ui_settings_without_chowning_arbitrary_paths(self):
         self.home.mkdir(parents=True)
         settings = self.home / 'settings.json'

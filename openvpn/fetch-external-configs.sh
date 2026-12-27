@@ -16,6 +16,7 @@ fi
 
 temp=$(mktemp -d /etc/openvpn/.configs.XXXXXXXX)
 trap 'rm -rf "$temp"' EXIT
+fresh_clone=false
 case "$VPN_CONFIG_SOURCE_TYPE" in
   github_zip)
     url="https://github.com/$GITHUB_CONFIG_SOURCE_REPO/archive/$GITHUB_CONFIG_SOURCE_REVISION.zip"
@@ -27,12 +28,21 @@ case "$VPN_CONFIG_SOURCE_TYPE" in
     root=${roots[0]}
     ;;
   github_clone)
-    # Fetch the selected ref into a clean checkout. A saved clone can be on
-    # another branch, in detached HEAD state or configured for another repo.
+    # Always use a fresh checkout. For offline restarts, keep only the
+    # selected provider's last snapshot, keyed by repository and revision.
     root=$temp/repo
+    key=$(printf '%s\0' "$GITHUB_CONFIG_SOURCE_REPO" "$GITHUB_CONFIG_SOURCE_REVISION" "$VPN_PROVIDER" | git hash-object --stdin)
+    cache=/etc/openvpn/.provider-cache/$key.zip
     git init -q "$root"
-    git -C "$root" fetch --depth 1 -- "https://github.com/$GITHUB_CONFIG_SOURCE_REPO.git" "$GITHUB_CONFIG_SOURCE_REVISION"
-    git -C "$root" checkout -q --detach FETCH_HEAD
+    if git -C "$root" fetch --depth 1 -- "https://github.com/$GITHUB_CONFIG_SOURCE_REPO.git" "$GITHUB_CONFIG_SOURCE_REVISION"; then
+      git -C "$root" checkout -q --detach FETCH_HEAD
+      fresh_clone=true
+    elif [[ -s $cache ]]; then
+      log "WARNING: Fetch failed. Using cached profiles for $VPN_PROVIDER at $GITHUB_CONFIG_SOURCE_REVISION"
+      unzip -q "$cache" -d "$root"
+    else
+      fatal_error "Could not fetch VPN configs and no matching local snapshot exists"
+    fi
     ;;
   *)
     fatal_error "Unknown VPN config source type: $VPN_CONFIG_SOURCE_TYPE"
@@ -42,6 +52,12 @@ esac
 provider_configs=$root/openvpn/$VPN_PROVIDER
 if [[ ! -d $provider_configs || -L $root || -L $root/openvpn || -L $provider_configs ]]; then
   fatal_error "Could not find a config directory for ${VPN_PROVIDER^^}"
+fi
+
+if [[ $fresh_clone == true ]]; then
+  mkdir -p /etc/openvpn/.provider-cache
+  git -C "$root" archive --format=zip -o "$temp/snapshot.zip" HEAD -- "openvpn/$VPN_PROVIDER"
+  mv -f "$temp/snapshot.zip" "$cache"
 fi
 
 echo "Installing configs for ${VPN_PROVIDER^^}"

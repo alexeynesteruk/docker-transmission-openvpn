@@ -66,6 +66,11 @@ if [[ "shift" = "$TRANSMISSION_WEB_UI" ]]; then
   export TRANSMISSION_WEB_HOME=/opt/transmission-ui/shift
 fi
 
+if [[ "transmissionic" = "$TRANSMISSION_WEB_UI" ]]; then
+  echo "Using Transmissionic UI, overriding TRANSMISSION_WEB_HOME"
+  export TRANSMISSION_WEB_HOME=/opt/transmission-ui/transmissionic
+fi
+
 echo "Updating Transmission settings.json with values from env variables"
 # Only the new home itself should be private. Keep parent directories traversable.
 # shellcheck disable=SC2174
@@ -98,9 +103,29 @@ source /etc/transmission/firewall.sh
 install_transmission_firewall "$dev" "$PUID" "$rpc_port"
 
 echo "STARTING TRANSMISSION"
-ulimit -Sn "$(ulimit -Hn)"
-setpriv --reuid="$PUID" --regid="$PGID" --groups=users --no-new-privs --bounding-set=-all \
-  /usr/bin/transmission-daemon -g "$TRANSMISSION_HOME" --logfile "$LOGFILE"
+daemon_args=(-g "$TRANSMISSION_HOME" --logfile "$LOGFILE")
+case ${TRANSMISSION_LOG_LEVEL,,} in
+  trace|debug|info|warn|error|critical) daemon_args+=("--log-level=${TRANSMISSION_LOG_LEVEL,,}") ;;
+  '') ;;
+  *) log 'WARNING: Ignoring invalid TRANSMISSION_LOG_LEVEL' ;;
+esac
+
+# setpriv preserves the soft limit. Change only the daemon's limit, leaving
+# later provider hooks and the hard ceiling supplied by Docker untouched.
+hard_limit=$(ulimit -Hn)
+soft_limit=${OPEN_FILES_LIMIT:-$hard_limit}
+if [[ -n $OPEN_FILES_LIMIT && ! $OPEN_FILES_LIMIT =~ ^[1-9][0-9]*$ ]]; then
+  log 'WARNING: Ignoring invalid OPEN_FILES_LIMIT'
+  soft_limit=$hard_limit
+fi
+(
+  if ! ulimit -Sn "$soft_limit"; then
+    log "WARNING: Using the runtime hard limit of $hard_limit for open files"
+    ulimit -Sn "$hard_limit"
+  fi
+  exec setpriv --reuid="$PUID" --regid="$PGID" --groups=users --no-new-privs --bounding-set=-all \
+    /usr/bin/transmission-daemon "${daemon_args[@]}"
+)
 printf '%s %s %s\n' "$dev" "$ifconfig_local" "$rpc_port" > /run/transmission-vpn
 
 # Configure port forwarding if applicable

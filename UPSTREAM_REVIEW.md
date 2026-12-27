@@ -2,32 +2,35 @@
 
 Verified 27 December 2026 at 05:43 UTC using Git over SSH and GitHub pull request metadata.
 
-**Release recommendation** — Use [v5.5.2](https://github.com/haugene/docker-transmission-openvpn/releases/tag/v5.5.2) as the stable reference. Keep the two subsequent [dev changes](https://github.com/haugene/docker-transmission-openvpn/compare/v5.5.2...dev) for DNS compatibility and Transmission 4.1.5. Both changes are incorporated in this fork. No additional open PR needs to be merged wholesale.
+## Synchronization status
+
+The fork merged all 215 commits from [upstream master at v5.5.2](https://github.com/haugene/docker-transmission-openvpn/tree/1bf10174f81914e4d26687cdaf4af99cdb75746c). The merge keeps the fork's VPN firewall, restricted service accounts, watchdog, tests and local build instructions. The two later [dev changes](https://github.com/haugene/docker-transmission-openvpn/compare/v5.5.2...dev) for OpenVPN DNS compatibility and Transmission 4.1.5 are implemented locally. The separate `dev` branch has not been merged.
+
+To check the current difference, run `git fetch upstream` and `git rev-list --left-right --count HEAD...upstream/master`. The first number counts commits unique to the fork, including the merge itself. A zero in the second column means the fork contains every commit on the parent's `master` at the time of the fetch.
 
 **Revoke the exposed CyberGhost client key** with the provider and [mount a fresh profile](docs/provider-specific.md#cyberghost). Deleting the profile from the working tree and excluding it from Docker builds leaves the key in the published Git history. This review did not revoke credentials or rewrite history.
 
-## Comparison before the fork update
+## History before the merge
 
-GitHub confirms [alexeynesteruk/docker-transmission-openvpn](https://github.com/alexeynesteruk/docker-transmission-openvpn) is a fork of [haugene/docker-transmission-openvpn](https://github.com/haugene/docker-transmission-openvpn). Both default to `master`. Neither default branch nor `upstream/dev` advanced since the previous review. The common ancestor is `51e5f1bcb` from 3 December 2022.
+The original common ancestor was `51e5f1bcb` from 3 December 2022. The fork added two CyberGhost profile commits and then the firewall and documentation update. The following counts are historical.
 
-| Reference | Tip | Commits unique to this reference vs. local HEAD | Commits unique to local HEAD |
-| --- | --- | ---: | ---: |
-| Local `master` and `origin/master` | `dbda035f7` | 0 | 0 |
-| `upstream/master`, also the latest release `v5.5.2` | `1bf10174f` | 215 | 2 |
-| `upstream/dev` | `c5c205e1e` | 217 | 2 |
+| Fork tip before the merge | Ahead of upstream master | Behind upstream master |
+| --- | ---: | ---: |
+| `dbda035f7` before the firewall changes | 2 | 215 |
+| `1e0e30f84` with the firewall changes | 3 | 215 |
 
-The only fork-specific commits, `003dacf7c` and `dbda035f7`, created and updated the CyberGhost profile. These counts describe the starting point before the implementation and documentation commits. This fork applies selected upstream fixes directly. The upstream branches have not been merged. Use a local build from the updated fork to run its firewall and regression tests.
-
-## Changes worth retaining
+## Merge decisions
 
 - **Stable release.** Keep the updated IPVanish endpoint and download checks (#3026, #3035), local PIA ZIP support (#2949), external OVPN configuration (#3034), corrected Flood download (#2997), restored Transmission Web Control (#3011) and file descriptor adjustment for the daemon (#3029).
 - **[Dev #3007](https://github.com/haugene/docker-transmission-openvpn/pull/3007), `8ce9e4e3e`.** Remove incompatible `update-resolv-conf` hooks. The fork also disables OpenVPN 2.7's separate DNS helper and preserves the peer DNS switches.
 - **[Dev #3053](https://github.com/haugene/docker-transmission-openvpn/pull/3053), `c5c205e1e`.** Use `haugene/transmission-base:4.1.5-ubuntu26.04`. The release used Transmission 4.1.3.
-- **Remaining differences.** Upstream's Transmissionic UI, numeric `CONFIG_MOD_VERBOSITY`, `TRANSMISSION_LOG_LEVEL` and `OPEN_FILES_LIMIT` overrides are outside this patch. The fork’s clone fetcher requires a successful fresh fetch. Upstream's cached clone fallback (#3010) needs a way to verify the expected repository and revision before reuse.
+- **Upstream options.** The merge adds Transmissionic (#2589), numeric `CONFIG_MOD_VERBOSITY` and `TRANSMISSION_LOG_LEVEL` (#2564), and the `OPEN_FILES_LIMIT` override (#3029). The daemon keeps its restricted account and capabilities.
+- **Offline profiles.** For `github_clone`, the fallback from #3010 uses a clean snapshot scoped to the repository, requested revision and provider. The default ZIP mode continues to require a fresh download.
+- **Fork-specific choices.** The merge keeps the mandatory nftables policy, the newer base image, private volume layout, DNS and RPC protections, automated regression tests and documentation validation. The documentation workflow does not create a deployment branch.
 
 ## Pull requests
 
-The fork has **zero PRs**. The parent has **718** total, including 541 merged, 164 closed without merge and **13 open**. All 718 records were counted and each open patch was compared with its declared base. Eight target `master` and five target `dev`. GitHub reported a conflict only for #2996. These mergeability checks apply to the parent branches. Decisions below describe this fork.
+At review time the fork had **zero PRs**. The parent had **718** total, including 541 merged, 164 closed without merge and **13 open**. All 718 records were counted and each open patch was compared with its declared base. Eight target `master` and five target `dev`. GitHub reported a conflict only for #2996. These mergeability checks apply to the parent branches. Decisions below describe this fork.
 
 | Open PR | Target and head | Disposition |
 | --- | --- | --- |

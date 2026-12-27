@@ -47,8 +47,11 @@ def modify(profile, directory):
                         "ping-restart": None, "ping-timer-rem": None, "keepalive": None})
     if enabled("RESOLV_RETRY"):
         replace["resolv-retry"] = "15"
-    if enabled("VERBOSITY"):
-        replace["verb"] = "3"
+    verbosity = os.environ.get("CONFIG_MOD_VERBOSITY") or "3"
+    if not re.fullmatch(r"[0-9]+", verbosity):
+        raise ValueError("CONFIG_MOD_VERBOSITY must be a nonnegative integer")
+    if int(verbosity):
+        replace["verb"] = str(min(int(verbosity), 9))
     if enabled("REMAP_USR1"):
         replace["remap-usr1"] = "SIGTERM"
 

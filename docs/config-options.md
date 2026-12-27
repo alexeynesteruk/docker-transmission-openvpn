@@ -71,20 +71,16 @@ With an explicit `PUID`, startup applies ownership and permissions recursively t
 
 ## Alternative Web UIs
 
-This container comes bundled with some alternative Web UIs:
+Set `TRANSMISSION_WEB_UI` to select one of the bundled interfaces. Leave the variable unset for the stock UI.
 
-* [Combustion UI](https://github.com/Secretmapper/combustion)
-* [Kettu](https://github.com/endor/kettu)
-* [Transmission-Web-Control](https://github.com/ronggang/transmission-web-control/)
-* [Flood for Transmission](https://github.com/johman10/flood-for-transmission)
-* [Shift](https://github.com/killemov/Shift)
-
-To use one of them instead of the default Transmission UI you can set `TRANSMISSION_WEB_UI`
-to either `combustion`, `kettu`, `transmission-web-control`, `flood-for-transmission` or `shift` respectively.
-
-| Variable                | Function                         | Example                                                                                                                                       |
-| ----------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `TRANSMISSION_WEB_UI`   | Use the specified bundled web UI | `TRANSMISSION_WEB_UI=combustion` <br>`TRANSMISSION_WEB_UI=kettu` <br>`TRANSMISSION_WEB_UI=transmission-web-control` <br>`TRANSMISSION_WEB_UI=flood-for-transmission` <br>`TRANSMISSION_WEB_UI=shift` |
+| Value | Interface |
+| --- | --- |
+| `combustion` | [Combustion](https://github.com/Secretmapper/combustion) |
+| `kettu` | [Kettu](https://github.com/endor/kettu) |
+| `transmission-web-control` | [Transmission Web Control](https://github.com/ronggang/transmission-web-control/) |
+| `flood-for-transmission` | [Flood](https://github.com/johman10/flood-for-transmission) |
+| `shift` | [Shift](https://github.com/killemov/Shift) |
+| `transmissionic` | [Transmissionic](https://github.com/6c65726f79/Transmissionic) |
 
 ## User configuration options
 
@@ -135,13 +131,19 @@ To drop the default route set the environment variable `DROP_DEFAULT_ROUTE` to `
 
 Removing this route can interfere with VPN reconnection and local access. Check routing with `ip route` in a running container.
 
-## Changing logging locations
+## Open file limit
 
-By default, Transmission will log to a file in `TRANSMISSION_HOME/transmission.log`.
+By default the daemon raises its soft file descriptor limit to the hard limit set by the container runtime. Use a positive integer such as `OPEN_FILES_LIMIT=4096` to specify the soft limit. Invalid values and requests above the hard limit fall back to the runtime ceiling. The hard limit stays unchanged. See [file descriptor troubleshooting](faq.md#why-does-transmission-report-too-many-open-files).
 
-To log to stdout instead set the environment variable `LOG_TO_STDOUT` to `true`.
+## Logging
 
-_Note_: By default, stdout is what container engines read logs from. Set this to true to have Transmission logs in commands like `docker logs` and `kubectl logs`. OpenVPN currently only logs to stdout.
+| Variable | Behavior |
+| --- | --- |
+| `LOG_TO_STDOUT` | Set to `true` to send Transmission logs to Docker. The default file is `$TRANSMISSION_HOME/transmission.log`. |
+| `TRANSMISSION_LOG_LEVEL` | Pass `critical`, `error`, `warn`, `info`, `debug` or `trace` to Transmission. If unset the daemon uses its configured level. |
+| `CONFIG_MOD_VERBOSITY` | The OpenVPN profile modifier defaults to `3`. Use `1` through `9` for an explicit level or `0` to preserve the profile's value. Higher numbers are capped at 9. |
+
+Higher logging levels can include private network and transfer details. Redact logs before sharing.
 
 ## Custom scripts
 

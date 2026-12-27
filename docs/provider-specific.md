@@ -57,3 +57,9 @@ sysctls:
 ```
 
 The VPN must carry IPv6 to reach IPv6-only destinations. Direct IPv6 fallback stays blocked.
+
+## Proton VPN
+
+Download a P2P-capable OpenVPN profile for your account and follow the [local profile instructions](supported-providers.md#local-profiles). Use Proton's OpenVPN service credentials. For a profile named `node-example.protonvpn.udp.ovpn`, select `OPENVPN_PROVIDER=CUSTOM` and `OPENVPN_CONFIG=node-example.protonvpn.udp`.
+
+For NAT-PMP forwarding, select a compatible paid plan and server, append `+pmp` to the OpenVPN username and review the [provider port updater](https://github.com/haugene/vpn-configs-contrib/blob/main/openvpn/protonvpn/update-port.sh) before use. Mount the trusted executable as `/etc/openvpn/custom/update-port.sh` alongside the profile. Provider scripts run as root. The image includes `natpmpc`.

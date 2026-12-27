@@ -1,10 +1,10 @@
 FROM --platform=$BUILDPLATFORM alpine:3.25 AS transmission-uis
 
 # These are static assets. Build once on the host architecture, even for ARM.
-RUN apk add --no-cache curl ca-certificates
+RUN apk add --no-cache curl ca-certificates unzip
 WORKDIR /opt/transmission-ui
 RUN set -eu; \
-    fetch() { curl --fail --silent --show-error --location --retry 3 --proto '=https' -o /tmp/ui.tar.gz "$1"; }; \
+    fetch() { curl --fail --silent --show-error --location --retry 3 --proto '=https' -o "${2:-/tmp/ui.tar.gz}" "$1"; }; \
     fetch https://github.com/killemov/Shift/archive/master.tar.gz; \
     mkdir shift; tar -xzf /tmp/ui.tar.gz --strip-components=1 -C shift; \
     fetch https://github.com/johman10/flood-for-transmission/releases/latest/download/flood-for-transmission.tar.gz; \
@@ -13,11 +13,13 @@ RUN set -eu; \
     tar -xzf /tmp/ui.tar.gz; \
     fetch https://github.com/endor/kettu/archive/master.tar.gz; \
     mkdir kettu; tar -xzf /tmp/ui.tar.gz --strip-components=1 -C kettu; \
+    fetch https://github.com/6c65726f79/Transmissionic/releases/download/v1.8.0/Transmissionic-webui-v1.8.0.zip /tmp/transmissionic.zip; \
+    unzip -q /tmp/transmissionic.zip 'web/*'; mv web transmissionic; rm /tmp/transmissionic.zip; \
     fetch https://github.com/ronggang/transmission-web-control/archive/v1.6.1-update1.tar.gz; \
     tar -xzf /tmp/ui.tar.gz; \
     mv transmission-web-control-1.6.1-update1/src transmission-web-control; \
     rm -rf transmission-web-control-1.6.1-update1 /tmp/ui.tar.gz; \
-    for ui in shift flood-for-transmission combustion-release kettu transmission-web-control; do test -s "$ui/index.html"; done
+    for ui in shift flood-for-transmission combustion-release kettu transmissionic transmission-web-control; do test -s "$ui/index.html"; done
 
 FROM haugene/transmission-base:4.1.5-ubuntu26.04 AS runtime
 
@@ -67,6 +69,7 @@ ENV OPENVPN_USERNAME=**None** \
     WEBPROXY_USERNAME= \
     LOG_TO_STDOUT=false \
     HEALTH_CHECK_HOST=google.com \
+    OPEN_FILES_LIMIT= \
     SELFHEAL=true
 
 HEALTHCHECK --interval=1m CMD /etc/scripts/healthcheck.sh

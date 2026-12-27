@@ -78,6 +78,15 @@ class ProfileTests(unittest.TestCase):
             os.environ[f"CONFIG_MOD_{key}"] = "0"
         self.assertEqual(modifyConfig.modify(profile, self.directory), (profile, None))
 
+    def test_numeric_verbosity_clamped_and_invalid_input_rejected(self):
+        for setting, expected in (("1", 1), ("6", 6), ("12", 9), ("0", 2)):
+            os.environ["CONFIG_MOD_VERBOSITY"] = setting
+            updated, _ = modifyConfig.modify("verb 2\n", self.directory)
+            self.assertIn(f"verb {expected}", updated.splitlines())
+        os.environ["CONFIG_MOD_VERBOSITY"] = "3\nscript-security 3"
+        with self.assertRaises(ValueError):
+            modifyConfig.modify("client\n", self.directory)
+
     def test_remove_only_incompatible_dns_hooks(self):
         incompatible = ('  up /etc/openvpn/update-resolv-conf\n'
                         'down "/etc/openvpn/update-resolv-conf"\n')
@@ -256,6 +265,39 @@ exit "${CURL_STATUS:-0}"''')
         self.events.unlink()
         self.invoke(GITHUB_CONFIG_SOURCE_REPO="someone/example")
         self.assertNotIn("setup", self.events.read_text())
+
+    def test_clone_fallback_requires_same_provider_repository_and_revision(self):
+        # Use real Git for the checkout and archive, with fetch confined to
+        # a disposable on-disk repository for the entire test.
+        git = shutil.which("git")
+        repo = self.root / "source"
+        profile = repo / "openvpn/example/default.ovpn"
+        profile.parent.mkdir(parents=True)
+        profile.write_text("client\nremote test.invalid\n")
+        for args in (["init", "-q", "-b", "main"], ["add", "."],
+                     ["-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                      "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]):
+            subprocess.run([git, *args], cwd=repo, check=True,
+                           env={"PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1",
+                                "GIT_CONFIG_GLOBAL": "/dev/null"})
+        self.stub("git", '''if [[ $3 == fetch ]]; then
+    [[ $OFFLINE != true ]] || exit 1
+    exec "$GIT_BIN" -C "$2" fetch --depth 1 -- "file://$SOURCE" "$8"
+fi
+exec "$GIT_BIN" "$@"''')
+        self.env.update(OPENVPN_PROVIDER="example", VPN_CONFIG_SOURCE_TYPE="github_clone",
+                        GIT_BIN=git, SOURCE=str(repo), GIT_CONFIG_GLOBAL="/dev/null",
+                        GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file")
+        self.invoke(fail=True, OFFLINE="true")
+        self.invoke()
+        installed = self.vpn / "example/default.ovpn"
+        installed.write_text("stale")
+        self.env["OFFLINE"] = "true"
+        self.assertIn("Using cached profiles", self.invoke())
+        self.assertIn("remote test.invalid", installed.read_text())
+        self.invoke(fail=True, GITHUB_CONFIG_SOURCE_REVISION="other")
+        self.invoke(fail=True, GITHUB_CONFIG_SOURCE_REPO="another/repo")
+        self.invoke(fail=True, OPENVPN_PROVIDER="other")
 
     def test_ovpn_uses_external_setup(self):
         archive = self.root / "ovpn.zip"

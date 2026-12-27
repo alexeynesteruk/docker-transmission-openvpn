@@ -64,6 +64,12 @@ If your provider generates private client certificates, use a [local profile](#l
 | Windscribe                | `WINDSCRIBE`                      |
 | ZoogVPN                   | `ZOOGVPN`                         |
 
+## Offline restarts
+
+External profiles default to `VPN_CONFIG_SOURCE_TYPE=github_zip`, which downloads a fresh archive on startup. Set `VPN_CONFIG_SOURCE_TYPE=github_clone` for Git fetches and an offline fallback. A successful fetch saves a clean provider snapshot inside the container. If a later fetch fails, the same container can reuse a snapshot only for the same `GITHUB_CONFIG_SOURCE_REPO`, `GITHUB_CONFIG_SOURCE_REVISION` and provider. A warning appears in the log. A branch snapshot may be stale.
+
+A new container has no snapshot and must fetch successfully. Mount a [local profile](#local-profiles) if you need to start independently of GitHub after container recreation.
+
 ## Local profiles
 
 Keep credentials, keys and profiles outside this repository. Add the following settings to the `transmission` service in the [Compose example](run-container.md#configure-compose), retaining its existing `/data` and `/config` volumes and credentials.
