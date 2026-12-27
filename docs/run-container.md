@@ -1,100 +1,71 @@
-# Running the container
+# Install and upgrade
 
-Many platforms ship with a Docker runtime and have their own way of setting this up.
-I'm then thinking about NAS servers specifically, but also Unraid and others. In addition to this we have
-the container management solutions like [Portainer](https://www.portainer.io/)
+Run these commands from the root of this fork. Use a Linux Docker engine with the Compose plugin, a private bridge network, `NET_ADMIN`, `/dev/net/tun`, nftables and connection tracking. Docker Desktop needs a Linux VM with these features. Host networking is unsupported.
 
-This page will only discuss the tooling that a Docker installation comes with. That means `docker run ..`
-and `docker-compose`. In the end that is what the other managers do as well and it's the common ground here.
-I'm very happy to set up a platform specific installation page and link to it from here.
-Open an issue or PR if you want to contribute with documentation for your favourite platform.
+## Prepare the volumes and credentials
 
+Keep two persistent directories. Mount downloads, incomplete files and watch folders at `/data`. Mount private settings, torrent state and credentials at `/config`. Keep both out of source control. The daemon needs write access to its data directories and its home at `/config/transmission-home`.
 
-The images available on the Docker Hub are multiarch manifests. This means that they point to multiple images
-that are built for different CPU architectures like ARM for Raspberry Pi. You can `haugene/transmission-openvpn`
-on any of these architectures and Docker will get the correct one.
+For a new installation, create private files outside this checkout. Each credentials file contains exactly two lines, the username followed by the password. Use the VPN provider's OpenVPN credentials for `openvpn_creds`. Choose separate web UI credentials for `rpc_creds`. Limit access to their owner.
 
-## Starting the container
-
-The example Docker run command looks like this:
-
-```
-$ docker run --cap-add=NET_ADMIN -d \
-              -v /your/storage/path/:/data \
-              -v /your/config/path/:/config \
-              -e OPENVPN_PROVIDER=PIA \
-              -e OPENVPN_CONFIG=france \
-              -e OPENVPN_USERNAME=user \
-              -e OPENVPN_PASSWORD=pass \
-              -e LOCAL_NETWORK=192.168.0.0/16 \
-              --log-driver json-file \
-              --log-opt max-size=10m \
-              -p 9091:9091 \
-              haugene/transmission-openvpn
+```sh
+chmod 600 /path/to/private/openvpn_creds /path/to/private/rpc_creds
 ```
 
-The example docker-compose.yml looks like this:
+## Configure Compose
 
-```
-version: '3.3'
+The repository includes a sample `docker-compose.yml`. Adapt it locally or save the following as `compose.local.yaml` and replace the four host paths. This example uses [PIA](provider-specific.md#private-internet-access). Change the provider and profile to match your account.
+
+```yaml
 services:
-    transmission-openvpn:
-        cap_add:
-            - NET_ADMIN
-        volumes:
-            - '/your/storage/path/:/data'
-            - '/your/config/path/:/config'
-        environment:
-            - OPENVPN_PROVIDER=PIA
-            - OPENVPN_CONFIG=france
-            - OPENVPN_USERNAME=user
-            - OPENVPN_PASSWORD=pass
-            - LOCAL_NETWORK=192.168.0.0/16
-        logging:
-            driver: json-file
-            options:
-                max-size: 10m
-        ports:
-            - '9091:9091'
-        image: haugene/transmission-openvpn
+  transmission:
+    build: .
+    image: local/transmission:test
+    cap_add: [NET_ADMIN]
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9091:9091"
+    volumes:
+      - /path/to/downloads:/data
+      - /path/to/private/config:/config
+    environment:
+      OPENVPN_PROVIDER: PIA
+      OPENVPN_CONFIG: france
+      TRANSMISSION_RPC_AUTHENTICATION_REQUIRED: "true"
+    secrets:
+      - openvpn_creds
+      - rpc_creds
+secrets:
+  openvpn_creds:
+    file: /path/to/private/openvpn_creds
+  rpc_creds:
+    file: /path/to/private/rpc_creds
 ```
 
-These configs are equivalent. Running `docker-compose up` with that compose file will result in
-the same options being sent to the Docker engine as the run statement before it.
+`OPENVPN_CONFIG` takes a profile name without the `.ovpn` suffix. A comma-separated list such as `france,sweden` selects a random entry at startup. Set `OPENVPN_CONFIG_SEQUENTIAL=true` to rotate through the list in order. For private profiles, use a [read-only mount](supported-providers.md#local-profiles).
 
-## Three things to remember
+## Upgrade an existing installation
 
-#### 1. The container assumes that you mount a folder to /data
+1. Stop the old container before backing up `/config` and any legacy `/data/transmission-home`. Preserve the old volume mappings and Compose project name. Never run two daemons against the same state.
+2. Remove `PUID=0`. The default UID and GID are both 911. For an existing data owner, specify its numeric `PUID` and `PGID`. Set `GLOBAL_APPLY_PERMISSIONS=false` to preserve existing download ownership and permissions. Ensure the selected user can write to those directories. [Review the permission defaults](config-options.md#permission-configuration-options).
+3. Replace any previously committed CyberGhost key with a [fresh provider profile](provider-specific.md#cyberghost). Remove secrets from tracked files.
+4. Use VPN-provided DNS or specify a resolver accessible through the tunnel. Docker's embedded DNS relay cannot serve Transmission. Check the [network requirements](vpn-networking.md).
+5. Build and recreate the service. A restart alone reuses the previous image. Keep the backup until the torrent list, folders and networking are verified.
 
-Technically you don't have to do this, but it is by far the most manageable way of getting
-the downloaded files onto your host system **and** Transmission will store it's state there.
-So if you don't mount this directory then you will loose all your torrents on image updates.
+## Build and verify
 
-#### 2. It is not mandatory, but setting OPENVPN_CONFIG is good
+Use the same Compose filename and project for each command. The following commands assume `compose.local.yaml`.
 
-If you don't set this then there should be a default config for each provider that is chosen, and that should work fine.
-The benefit of choosing yourself is that you can choose a region that is closer to you and that might be better for speed.
-I also believe that tinkering with this builds some familiarity with the image and some confidence and understanding for future debugging.
+```sh
+docker compose -f compose.local.yaml config --quiet
+docker compose -f compose.local.yaml build --pull transmission
+docker compose -f compose.local.yaml up -d --force-recreate transmission
+docker compose -f compose.local.yaml ps
+docker compose -f compose.local.yaml exec transmission /etc/scripts/healthcheck.sh
+```
 
-We're now moving towards a setup where we download the configs for our providers when the container starts.
-That is great from a maintenance perspective, but it also means that we don't know the valid choices for the providers ahead of time.
-A tip for finding out is to set `OPENVPN_CONFIG=dummy` and start it. This will fail, but in the logs it will print all the valid options.
+After the VPN connects, expect `VPN and Transmission are healthy`. Open [the local web UI](http://127.0.0.1:9091/transmission/web/) and verify the download paths. If the service restarts repeatedly, inspect the [startup logs](debug.md) before retrying.
 
-Pro tip: choose multiple servers. For example: `OPENVPN_CONFIG=france,sweden,austria,italy,belgium`
-This will ensure a location near you, but at the same time it will allow some redundancy. Set Docker to restart the container
-automatically and you have a failover mechanism. The container chooses one of the configs at random when it starts and it will bounce
-from server to server until it finds one that works.
-
-#### 3. You might not be able to access the Web UI on the first try
-
-The `LOCAL_NETWORK=192.168.0.0/16` tries to fix this for you, but it might not work if your local LAN DHCP server hands out addresses outside that range.
-
-If your local network is in the `10.x.y.z` space for example then you need to set `LOCAL_NETWORK=10.x.0.0/16` or `LOCAL_NETWORK=10.x.y.0/24`.
-These are called CIDR addresses and you can read up on them. The short story is that /24 will allow for any value in the last digit place
-while /16 will allow any value in the two last places. Be sure to only allow IPs that are in the [private IP ranges](https://en.wikipedia.org/wiki/Private_network).
-This option punches a hole in the VPN for the IPs that you specify. It is neccessary to reach your Web UI but narrower ranges are better than wide ones.
-
-With that said. If you know that you're on a "typical" network with your router at 192.168.1.1, then `LOCAL_NETWORK=192.168.1.0/24` is better than `LOCAL_NETWORK=192.168.0.0/16`. That way you only allow access from 192.168.1.x instead of 192.168.x.y.
-
-There is an alternative to the LOCAL_NETWORK environment variable, and that is a reverse proxy in the same docker network as the vpn container.
-Because this topic is both quite complex and very important there is a separate page on [VPN and Networking](vpn-networking.md) in the container and it goes into depth on why this is.
+For commands in the rest of the guide, set `COMPOSE_FILE=compose.local.yaml` in your shell with `export COMPOSE_FILE=compose.local.yaml` if you used that filename. The default sample needs no override.

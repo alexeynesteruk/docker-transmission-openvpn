@@ -1,96 +1,105 @@
 import argparse
 import json
+import math
 import os
+from pathlib import Path
 import sys
-
-parser = argparse.ArgumentParser(
-    description='Updates output settings file based on a default file',
-)
-
-parser.add_argument(
-    'input_file',
-    type=str,
-    help='Path to default settings json file',
-)
-
-parser.add_argument(
-    'output_file',
-    type=str,
-    help='Path to output settings json file',
-)
-
-args = parser.parse_args()
-default_settings = args.input_file
-transmission_settings = args.output_file
-
-# Fail if default settings file doesnt exist.
-if not os.path.isfile(default_settings):
-    sys.exit(
-        'Invalid arguments, default settings file{file} does not exist'.format(
-            file=default_settings,
-        ),
-    )
+import tempfile
 
 
-try:
-    print('Attempting to use existing settings.json for Transmission')
-    configuration_baseline = transmission_settings
-
-    with open(configuration_baseline, 'r') as input_file:
-        settings_dict = json.load(input_file)
-
-    print('Successfully used existing settings.json', transmission_settings)
-
-except (FileNotFoundError, json.JSONDecodeError):
-    configuration_baseline = default_settings
-    print('Could not read existing settings.json. Generating settings.json for '
-          'Transmission from environment and defaults', default_settings)
-
-    with open(configuration_baseline, 'r') as input_file:
-        settings_dict = json.load(input_file)
-
-
-def setting_as_env(setting: str) -> str:
-    """Get a transmission settings environment variable name."""
-    return 'TRANSMISSION_{setting}'.format(
-        setting=setting.upper().replace('-', '_'),
-    )
+def coerce(value, default):
+    if isinstance(default, bool):
+        return {
+            'true': True, 'yes': True, '1': True, 'on': True,
+            'false': False, 'no': False, '0': False, 'off': False,
+        }[value.strip().lower()]
+    if isinstance(default, float):
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
+        return number
+    if isinstance(default, int):
+        return int(value)
+    if isinstance(default, str):
+        return value
+    raise ValueError
 
 
-# For each setting, check if an environment variable is set to override it
-for setting in settings_dict:
-    setting_is_sensitive = setting == "rpc-password"
-    setting_env_name = setting_as_env(setting)
-    if setting_env_name in os.environ:
-        env_value = os.environ.get(setting_env_name)
-        env_log_value = "[REDACTED]" if setting_is_sensitive else env_value
+def parse_umask(value, current):
+    # Transmission stores either a decimal number or an octal string.
+    mask = int(value, 8 if value.startswith('0') else 10)
+    if not 0 <= mask <= 0o777:
+        raise ValueError
+    return format(mask, '03o') if isinstance(current, str) else mask
 
-        # Coerce env var values to the expected type in settings.json
-        if type(settings_dict[setting]) == bool:
-            env_value = env_value.lower() == 'true'
-        else:
-            setting_type = type(settings_dict[setting])
-            try:
-                env_value = setting_type(env_value)
-            except ValueError:
-                print(
-                    'Could not coerce {setting_env_name} value {env_log_value} to expected type {setting_type}'.format(
-                    setting_env_name=setting_env_name,
-                    env_log_value=env_log_value,
-                    setting_type=setting_type,
-                    ),
-                )
-                raise
 
-        print(
-            'Overriding {setting} because {env_name} is set to {value}'.format(
-                setting=setting,
-                env_name=setting_env_name,
-                value=env_log_value,
-            ),
-        )
-        settings_dict[setting] = env_value
+def apply_overrides(settings, defaults):
+    # Follow the existing Transmission 4 spelling when adding missing keys.
+    if (any('_' in key and key.replace('_', '-') in defaults for key in settings)
+            and not any('-' in key and key in defaults for key in settings)):
+        defaults = {key.replace('-', '_'): value for key, value in defaults.items()}
 
-# Dump resulting settings to file
-with open(transmission_settings, 'w') as fp:
-    json.dump(settings_dict, fp)
+    # A partial settings file can lack important keys like bind-address-ipv4.
+    # Use the defaults for type information without resetting unrelated UI settings.
+    for setting, default in {**settings, **defaults}.items():
+        if setting not in settings and setting.replace('-', '_') in settings:
+            continue  # The existing underscore spelling is handled separately.
+        if setting.replace('_', '-') in ('download-dir', 'incomplete-dir', 'watch-dir'):
+            settings.setdefault(setting, default)
+        name = 'TRANSMISSION_' + setting.upper().replace('-', '_')
+        if name not in os.environ:
+            continue
+        value = os.environ[name]
+        try:
+            if setting == 'umask':
+                settings[setting] = parse_umask(value, settings.get(setting, default))
+            else:
+                expected = defaults.get(setting.replace('_', '-'), default)
+                settings[setting] = coerce(value, expected)
+        except (ValueError, KeyError):
+            sys.exit(f'Invalid value for {name}')
+        # String settings can include credentials, tokens or private URLs.
+        print(f'Overriding {setting} from {name}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Apply Transmission environment overrides')
+    parser.add_argument('input_file', type=Path, help='Path to default settings.json')
+    parser.add_argument('output_file', type=Path, help='Path to persistent settings.json')
+    args = parser.parse_args()
+
+    if not args.input_file.is_file():
+        parser.error(f'Default settings file {args.input_file} does not exist')
+    defaults = json.loads(args.input_file.read_text(encoding='utf-8'))
+    try:
+        contents = args.output_file.read_bytes()
+    except FileNotFoundError:
+        contents = b''
+    if contents:
+        try:
+            settings = json.loads(contents)
+            if not isinstance(settings, dict):
+                raise ValueError
+        except ValueError:
+            sys.exit(f'Invalid settings.json at {args.output_file}. Repair it or move it '
+                     'aside to regenerate defaults. Check RPC credentials before restarting.')
+        print('Using existing settings.json', args.output_file)
+    else:
+        print('Generating settings.json from environment and defaults', args.input_file)
+        settings = defaults.copy()
+
+    apply_overrides(settings, defaults)
+
+    # Write privately and replace only once the whole configuration is ready.
+    temp = tempfile.NamedTemporaryFile(mode='w', dir=args.output_file.parent, delete=False)
+    try:
+        with temp:
+            json.dump(settings, temp, indent=4, allow_nan=False)
+            temp.write('\n')
+        os.replace(temp.name, args.output_file)
+    finally:
+        Path(temp.name).unlink(missing_ok=True)
+
+
+if __name__ == '__main__':
+    main()

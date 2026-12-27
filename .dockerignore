@@ -1,1 +1,14 @@
 .git
+**/__pycache__
+**/*.py[cod]
+**/*.ovpn
+**/*.key
+**/.env
+config
+data
+tests
+**/*-credentials.txt
+**/openvpn_creds
+**/rpc_creds
+compose.local.yaml
+site/

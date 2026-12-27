@@ -1,5 +1,7 @@
 import argparse
 import os
+import re
+import shlex
 
 parser = argparse.ArgumentParser(
     description='Store env vars into runnable .sh file with export statements',
@@ -25,28 +27,19 @@ wanted_variables = {
     'TZ',
     'PEER_DNS',
     'PEER_DNS_PIN_ROUTES',
+    'OVERRIDE_DNS_ACTIVE',
     'CONFIG'
 }
 
-variables_to_persist = {}
-
-for env_var in os.environ:
-    if env_var.startswith('TRANSMISSION_'):
-        variables_to_persist[env_var] = os.environ.get(env_var)
-    elif env_var.startswith('TR_'):
-        variables_to_persist[env_var] = os.environ.get(env_var)
-    elif env_var.startswith('WEBPROXY_'):
-        variables_to_persist[env_var] = os.environ.get(env_var)
-    elif env_var in wanted_variables:
-        variables_to_persist[env_var] = os.environ.get(env_var)
-
-
-# Dump resulting settings to file
-with open(args.env_var_script_file, 'w') as script_file:
-    for var_name, var_value in variables_to_persist.items():
-        script_file.write(
-            'export {env_var}={env_var_value}\n'.format(
-                env_var=var_name,
-                env_var_value=var_value,
-            ),
-        )
+# The file is sourced as root and may contain credentials. Protect both
+# newly created files and files from an earlier container start.
+fd = os.open(args.env_var_script_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+with os.fdopen(fd, 'w', encoding='utf-8', errors='surrogateescape') as script_file:
+    os.fchmod(fd, 0o600)
+    script_file.write('case $- in *x*) set +x; _restore_xtrace=1;; *) _restore_xtrace=0;; esac\n')
+    for name, value in os.environ.items():
+        if name not in wanted_variables and not name.startswith(('TRANSMISSION_', 'TR_', 'WEBPROXY_')):
+            continue
+        if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
+            script_file.write(f'export {name}={shlex.quote(value)}\n')
+    script_file.write('if [ "$_restore_xtrace" = 1 ]; then set -x; fi\nunset _restore_xtrace\n')

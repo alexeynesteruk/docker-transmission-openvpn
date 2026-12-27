@@ -1,30 +1,52 @@
 name: Image Builds
 on:
+  pull_request:
   push:
-    branches:
-      - master
-      - dev
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+    branches: [master, dev]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
 
 jobs:
-  build-main-images:
-    uses: ./.github/workflows/image-build-template-workflow.yml
-    with:
-      image-name: haugene/transmission-openvpn
-      build-context: '.'
-    secrets: inherit
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Run offline regression tests
+        run: |
+          python3 -m unittest discover -s tests -v
+          shellcheck -x -S warning openvpn/*.sh openvpn/*/*.sh transmission/*.sh privoxy/scripts/*.sh scripts/*.sh tests/*.sh
+          docker compose config --quiet
+      - name: Verify the VPN tunnel and daemon lifecycle
+        run: |
+          docker build --pull -t local/transmission:test .
+          bash tests/smoke.sh
+          bash tests/smoke.sh local/transmission:test pull
+      - name: Test the proxy and RSS images
+        run: |
+          docker build --pull -t local/proxy:test proxy
+          docker build --pull -t local/rss:test plugins/rss
+          bash tests/sidecars.sh
 
-  build-proxy-images:
+  publish:
+    needs: verify
+    if: github.event_name == 'push' && (github.repository == 'haugene/docker-transmission-openvpn' || vars.DOCKERHUB_NAMESPACE != '')
+    strategy:
+      matrix:
+        include:
+          - name: transmission-openvpn
+            context: .
+          - name: transmission-openvpn-proxy
+            context: proxy
+          - name: transmission-rss
+            context: plugins/rss
     uses: ./.github/workflows/image-build-template-workflow.yml
     with:
-      image-name: haugene/transmission-openvpn-proxy
-      build-context: 'proxy'
-    secrets: inherit
-
-  build-rss-plugin-images:
-    uses: ./.github/workflows/image-build-template-workflow.yml
-    with:
-      image-name: haugene/transmission-rss
-      build-context: 'plugins/rss'
-    secrets: inherit
+      image-name: ${{ vars.DOCKERHUB_NAMESPACE || 'haugene' }}/${{ matrix.name }}
+      build-context: ${{ matrix.context }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}

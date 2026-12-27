@@ -1,15 +1,24 @@
 #!/bin/bash
-#tunnel is down, restore resolv.conf to previous version
-# Source our persisted env variables from container startup
+
+# Always attempt both shutdowns, even if the environment or one hook failed.
+# shellcheck source=/dev/null
 . /etc/transmission/environment-variables.sh
+# shellcheck source=openvpn/utils.sh
 source /etc/openvpn/utils.sh
 
-if ls /etc/resolv.conf-*.sv 1> /dev/null 2>&1; then
-    cp /etc/resolv.conf-*.sv /etc/resolv.conf
-    echo "resolv.conf was restored"
-else
-    echo "resolv.conf backup not found, could not restore"
+result=0
+/etc/transmission/stop.sh || result=$?
+if [[ -x /opt/privoxy/stop.sh ]]; then
+  /opt/privoxy/stop.sh || result=$?
 fi
 
-/etc/transmission/stop.sh
-[[ -f /opt/privoxy/stop.sh ]] && /opt/privoxy/stop.sh
+# Restore DNS only after stopping clients, using this interface's own backup.
+if [[ -n ${dev:-} ]]; then
+  backup="/etc/resolv.conf-$dev.sv"
+  if [[ -f $backup ]]; then
+    cp "$backup" /etc/resolv.conf && rm -f "$backup" || result=$?
+  elif [[ -x /sbin/resolvconf && ${PEER_DNS,,} == true && ${OVERRIDE_DNS_ACTIVE,,} != true ]]; then
+    /sbin/resolvconf -d "$dev" || result=$?
+  fi
+fi
+exit "$result"

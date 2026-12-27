@@ -1,12 +1,10 @@
-FROM ruby:2-alpine
+FROM ruby:3.4-alpine
 
-# Image caching, put "never changing" layers first
-CMD ["/etc/transmission-rss/start.sh"]
-ENV TRANSMISSION_DOWNLOAD_DIR=/data/completed \
-    RSS_URL=**None** \
-    RSS_REGEXP=
+RUN apk upgrade --no-cache \
+    && apk add --no-cache --virtual .build-deps build-base \
+    && gem install --no-document transmission-rss --version 1.2.3 \
+    && apk del .build-deps
 
-# Install build-base and transmission-rss gem
-RUN apk add build-base bash && gem install transmission-rss
-
-ADD . /etc/transmission-rss
+ENV TRANSMISSION_DOWNLOAD_DIR=/data/completed
+COPY start.rb /etc/transmission-rss/start.rb
+CMD ["ruby", "/etc/transmission-rss/start.rb"]

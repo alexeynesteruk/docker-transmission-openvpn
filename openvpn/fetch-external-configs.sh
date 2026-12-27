@@ -1,85 +1,57 @@
 #!/bin/bash
 
-set -o nounset
-set -o errexit
-set -o pipefail
+set -euo pipefail
 
+# shellcheck source=openvpn/utils.sh
 source /etc/openvpn/utils.sh
 
 VPN_CONFIG_SOURCE_TYPE="${VPN_CONFIG_SOURCE_TYPE:-github_zip}"
-
-# Set default GitHub config repo
 GITHUB_CONFIG_SOURCE_REPO="${GITHUB_CONFIG_SOURCE_REPO:-haugene/vpn-configs-contrib}"
 GITHUB_CONFIG_SOURCE_REVISION="${GITHUB_CONFIG_SOURCE_REVISION:-main}"
 
-if [[ "${VPN_CONFIG_SOURCE_TYPE}" == "github_zip" ]]; then
+# Only replace the one provider directory selected by the entry point.
+if [[ ! $VPN_PROVIDER =~ ^[a-z0-9][a-z0-9_.-]*$ || $VPN_PROVIDER_HOME != "/etc/openvpn/$VPN_PROVIDER" ]]; then
+  fatal_error "Invalid provider directory"
+fi
 
-  function cleanup {
-    echo "Cleanup: deleting ${config_repo_temp_zip_file} and ${config_repo_temp_dir}"
-    rm -rf "${config_repo_temp_zip_file}" "${config_repo_temp_dir}"
-  }
-  trap cleanup EXIT
+temp=$(mktemp -d /etc/openvpn/.configs.XXXXXXXX)
+trap 'rm -rf "$temp"' EXIT
+case "$VPN_CONFIG_SOURCE_TYPE" in
+  github_zip)
+    url="https://github.com/$GITHUB_CONFIG_SOURCE_REPO/archive/$GITHUB_CONFIG_SOURCE_REVISION.zip"
+    echo "Downloading provider configs from $url"
+    curl -fsSL --proto "=https" --connect-timeout 15 --max-time 180 -o "$temp/configs.zip" "$url"
+    unzip -q "$temp/configs.zip" -d "$temp/unpacked"
+    roots=("$temp"/unpacked/*)
+    [[ ${#roots[@]} == 1 ]] || fatal_error "Unexpected config archive layout"
+    root=${roots[0]}
+    ;;
+  github_clone)
+    # Fetch the selected ref into a clean checkout. A saved clone can be on
+    # another branch, in detached HEAD state or configured for another repo.
+    root=$temp/repo
+    git init -q "$root"
+    git -C "$root" fetch --depth 1 -- "https://github.com/$GITHUB_CONFIG_SOURCE_REPO.git" "$GITHUB_CONFIG_SOURCE_REVISION"
+    git -C "$root" checkout -q --detach FETCH_HEAD
+    ;;
+  *)
+    fatal_error "Unknown VPN config source type: $VPN_CONFIG_SOURCE_TYPE"
+    ;;
+esac
 
-  # Concatenate URL for config bundle from the given GitHub repo
-  GITHUB_CONFIG_BUNDLE_URL="https://github.com/${GITHUB_CONFIG_SOURCE_REPO}/archive/${GITHUB_CONFIG_SOURCE_REVISION}.zip"
-  
-  # Create a temporary file and download bundle to it
-  config_repo_temp_zip_file=$(mktemp)
-  echo "Downloading configs from ${GITHUB_CONFIG_BUNDLE_URL} into ${config_repo_temp_zip_file}"
-  curl -sSL --fail -o "${config_repo_temp_zip_file}" "${GITHUB_CONFIG_BUNDLE_URL}"
+provider_configs=$root/openvpn/$VPN_PROVIDER
+if [[ ! -d $provider_configs || -L $root || -L $root/openvpn || -L $provider_configs ]]; then
+  fatal_error "Could not find a config directory for ${VPN_PROVIDER^^}"
+fi
 
-  # Create a temporary folder and extract configs there
-  config_repo_temp_dir=$(mktemp -d)
-  echo "Extracting configs to ${config_repo_temp_dir}"
-  unzip -q "${config_repo_temp_zip_file}" -d "${config_repo_temp_dir}"
-
-  # Find the specified provider folder. Should be under <tmpDir>/<some-root-folder>/openvpn/<provider>
-  provider_configs=$(find "${config_repo_temp_dir}"/*/openvpn -type d -name "${VPN_PROVIDER}")
-  if [[ -z "${provider_configs}" ]]; then
-    echo "ERROR: Could not find any configs for provider ${VPN_PROVIDER^^} in downloaded configs"
-    exit 1
+echo "Installing configs for ${VPN_PROVIDER^^}"
+# Renaming fails safely for a mounted directory instead of deleting its files.
+if [[ -e $VPN_PROVIDER_HOME ]]; then
+  mv "$VPN_PROVIDER_HOME" "$temp/previous"
+fi
+if ! mv "$provider_configs" "$VPN_PROVIDER_HOME"; then
+  if [[ -d $temp/previous ]]; then
+    mv "$temp/previous" "$VPN_PROVIDER_HOME"
   fi
-
-  # Replace current provider home folder with the downloaded directory
-  echo "Found configs for ${VPN_PROVIDER^^} in ${provider_configs}, will replace current content in ${VPN_PROVIDER_HOME}"
-  rm -rf "${VPN_PROVIDER_HOME}"
-  mv "${provider_configs}" "${VPN_PROVIDER_HOME}"
-
-  exit 0
-
-elif [[ "${VPN_CONFIG_SOURCE_TYPE}" == "github_clone" ]]; then
-  GITHUB_CONFIG_REPO_URL="https://github.com/${GITHUB_CONFIG_SOURCE_REPO}.git"
-  config_repo=/tmp/config-repo
-
-  echo "Will get configs from ${GITHUB_CONFIG_REPO_URL}"
-  # Check if git repo exists and clone or pull based on that
-  if [[ -d ${config_repo} ]]; then
-    echo "Repository is already cloned, checking for update"
-    cd ${config_repo}
-    git pull
-    git checkout "${GITHUB_CONFIG_SOURCE_REVISION}"
-  else
-    echo "Cloning ${GITHUB_CONFIG_REPO_URL} into ${config_repo}"
-    git clone "${GITHUB_CONFIG_REPO_URL}" ${config_repo}
-    cd ${config_repo}
-    git checkout "${GITHUB_CONFIG_SOURCE_REVISION}"
-  fi
-
-  # Find the specified provider folder. Should be under <tmpDir>/<some-root-folder>/openvpn/<provider>
-  provider_configs=$(find "${config_repo}"/openvpn -type d -name "${VPN_PROVIDER}")
-  if [[ -z "${provider_configs}" ]]; then
-    echo "ERROR: Could not find any configs for provider ${VPN_PROVIDER^^} in downloaded configs"
-    exit 1
-  fi
-
-  # Replace current provider home folder with the one we've fetched
-  echo "Found configs for ${VPN_PROVIDER^^} in ${provider_configs}, will replace current content in ${VPN_PROVIDER_HOME}"
-  rm -r "${VPN_PROVIDER_HOME}"
-  cp -r "${provider_configs}" "${VPN_PROVIDER_HOME}"
-
-  exit 0
-
-else
-    "ERROR: VPN config source type ${VPN_CONFIG_SOURCE_TYPE} does not exist..."
-    exit 1
+  fatal_error "Failed to install provider configs"
 fi

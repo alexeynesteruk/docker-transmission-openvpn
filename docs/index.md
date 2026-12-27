@@ -1,46 +1,22 @@
-<h1 align="center">
-  OpenVPN and Transmission with WebUI
-</h1>
+# Transmission with OpenVPN
 
-<p align="center">
-  Docker container running Transmission torrent client with WebUI over an OpenVPN tunnel
-  <br/><br/>
-  <a href="https://circleci.com/gh/haugene/docker-transmission-openvpn">
-    <img alt="pulls" src="https://img.shields.io/circleci/build/github/haugene/docker-transmission-openvpn" />
-  </a>
-  <a href="https://hub.docker.com/r/haugene/transmission-openvpn/">
-    <img alt="pulls" src="https://img.shields.io/docker/pulls/haugene/transmission-openvpn.svg" />
-  </a>
-  <a href="https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=73XHRSK65KQYC">
-    <img alt="Donate with PayPal" src="https://img.shields.io/badge/Donate-PayPal-green.svg">
-  </a>
-  <a href="https://www.patreon.com/haugene">
-    <img alt="Donate with Patreon" src="https://github.com/haugene/docker-transmission-openvpn/raw/master/images/patreon.png">
-  </a>
-</p>
+This fork runs Transmission 4.1.5 behind OpenVPN in a Linux container. Build the image from this repository to get its mandatory IPv4 and IPv6 firewall. The upstream Docker Hub image follows a different release process.
 
-## Welcome to the documentation!
+## Start here
 
-Writing good documentation is hard but we think that we're getting closer to a good place to search for answers.
-These pages are not done yet and you will meet some "under construction" notices. Please bear with us and if you spot
-mistakes or have suggestions - submit a PR :)
+1. [Install or upgrade](run-container.md) with Docker Compose. Existing users should check volume permissions, credentials and DNS before replacing the container.
+2. Choose a [supported provider](supported-providers.md) and review its [profile requirements](provider-specific.md).
+3. [Verify the VPN and firewall](vpn-networking.md) before starting transfers.
 
-## General Information
+**Upgrading a CyberGhost setup?** Replace any client key from older revisions of this fork. See the [private profile instructions](provider-specific.md#cyberghost).
 
-* [The basic building blocks](building-blocks.md)
-* [Running the container](run-container.md)
-* [VPN and networking in containers](vpn-networking.md)
-* [Supported providers and server locations](supported-providers.md)
-* [Provider specific features/instructions](provider-specific.md)
-* [Configuration options list](config-options.md)
+## During an outage
 
-## Troubleshooting
+A responsive web UI can coexist with a disconnected VPN. The firewall immediately blocks outbound traffic that would use an ordinary network interface. The health check reports the fault, and the watchdog can stop the container so Docker restarts it. [Troubleshoot a failed check](debug.md) before changing routes or DNS.
 
-* [Frequently asked questions](faq.md)
-* [Debugging your setup](debug.md)
-* [Tips & Tricks](tips-tricks.md)
+## Reference
 
-## Additional features
-
-* [Web proxy: Privoxy](web-proxy.md)
-* [RSS Plugin support](rss-plugin.md)
+- [Configuration and defaults](config-options.md)
+- [Container startup and shutdown](building-blocks.md)
+- [Common questions](faq.md) and [operations](tips-tricks.md)
+- [Privoxy](web-proxy.md) and the separate [RSS plugin](rss-plugin.md)

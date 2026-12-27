@@ -1,24 +1,26 @@
-site_name: docker-transmission-openvpn
-site_url: http://haugene.github.io/docker-transmission-openvpn/
-repo_url: https://github.com/haugene/docker-transmission-openvpn/
+site_name: Transmission with OpenVPN
+repo_url: https://github.com/alexeynesteruk/docker-transmission-openvpn/
 theme:
-  name: 'material'
+  name: material
 markdown_extensions:
-    - toc:
-        permalink: True
-        separator: "_"
+  - toc:
+      permalink: true
+validation:
+  links:
+    anchors: warn
 nav:
-   - 'Overview': 'index.md'
-   - 'Image Building Blocks': 'building-blocks.md'
-   - 'VPN and Networking': 'vpn-networking.md'
-   - 'Running the container': 'run-container.md'
-   - 'Supported providers': 'supported-providers.md'
-   - 'Provider specific settings': 'provider-specific.md'
-   - 'Configuration options': 'config-options.md'
-   - 'Frequently asked questions': 'faq.md'
-   - 'Debug your setup': 'debug.md'
-   - 'Tips & Tricks': 'tips-tricks.md'
-   - 'RSS plugin': 'rss-plugin.md'
-   - 'Web Proxy': 'web-proxy.md'
+  - Overview: index.md
+  - Install and upgrade: run-container.md
+  - VPN and networking: vpn-networking.md
+  - Supported providers: supported-providers.md
+  - Provider settings: provider-specific.md
+  - Configuration options: config-options.md
+  - Troubleshooting: debug.md
+  - Frequently asked questions: faq.md
+  - How the image works: building-blocks.md
+  - Operations: tips-tricks.md
+  - RSS plugin: rss-plugin.md
+  - Web proxy: web-proxy.md
+  - Historical v3 release notes: v3.md
 plugins:
-    - search
+  - search

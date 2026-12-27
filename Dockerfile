@@ -1,60 +1,57 @@
-FROM alpine:3.13 as TransmissionUIs
+FROM --platform=$BUILDPLATFORM alpine:3.25 AS transmission-uis
 
-RUN apk --no-cache add curl jq \
-    && mkdir -p /opt/transmission-ui \
-    && echo "Install Shift" \
-    && wget -qO- https://github.com/killemov/Shift/archive/master.tar.gz | tar xz -C /opt/transmission-ui \
-    && mv /opt/transmission-ui/Shift-master /opt/transmission-ui/shift \
-    && echo "Install Flood for Transmission" \
-    && wget -qO- https://github.com/johman10/flood-for-transmission/releases/download/latest/flood-for-transmission.tar.gz | tar xz -C /opt/transmission-ui \
-    && echo "Install Combustion" \
-    && wget -qO- https://github.com/Secretmapper/combustion/archive/release.tar.gz | tar xz -C /opt/transmission-ui \
-    && echo "Install kettu" \
-    && wget -qO- https://github.com/endor/kettu/archive/master.tar.gz | tar xz -C /opt/transmission-ui \
-    && mv /opt/transmission-ui/kettu-master /opt/transmission-ui/kettu \
-    && echo "Install Transmission-Web-Control" \
-    && mkdir /opt/transmission-ui/transmission-web-control \
-    && curl -sL $(curl -s https://api.github.com/repos/ronggang/transmission-web-control/releases/latest | jq --raw-output '.tarball_url') | tar -C /opt/transmission-ui/transmission-web-control/ --strip-components=2 -xz
+# These are static assets. Build once on the host architecture, even for ARM.
+RUN apk add --no-cache curl ca-certificates
+WORKDIR /opt/transmission-ui
+RUN set -eu; \
+    fetch() { curl --fail --silent --show-error --location --retry 3 --proto '=https' -o /tmp/ui.tar.gz "$1"; }; \
+    fetch https://github.com/killemov/Shift/archive/master.tar.gz; \
+    mkdir shift; tar -xzf /tmp/ui.tar.gz --strip-components=1 -C shift; \
+    fetch https://github.com/johman10/flood-for-transmission/releases/latest/download/flood-for-transmission.tar.gz; \
+    tar -xzf /tmp/ui.tar.gz; \
+    fetch https://github.com/Secretmapper/combustion/archive/release.tar.gz; \
+    tar -xzf /tmp/ui.tar.gz; \
+    fetch https://github.com/endor/kettu/archive/master.tar.gz; \
+    mkdir kettu; tar -xzf /tmp/ui.tar.gz --strip-components=1 -C kettu; \
+    fetch https://github.com/ronggang/transmission-web-control/archive/v1.6.1-update1.tar.gz; \
+    tar -xzf /tmp/ui.tar.gz; \
+    mv transmission-web-control-1.6.1-update1/src transmission-web-control; \
+    rm -rf transmission-web-control-1.6.1-update1 /tmp/ui.tar.gz; \
+    for ui in shift flood-for-transmission combustion-release kettu transmission-web-control; do test -s "$ui/index.html"; done
 
-FROM ubuntu:22.04
-
-VOLUME /data
-VOLUME /config
-
-COPY --from=TransmissionUIs /opt/transmission-ui /opt/transmission-ui
+FROM haugene/transmission-base:4.1.5-ubuntu26.04 AS runtime
 
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y \
-    dumb-init openvpn transmission-daemon transmission-cli privoxy \
-    tzdata dnsutils iputils-ping ufw openssh-client git jq curl wget unrar unzip bc \
-    && ln -s /usr/share/transmission/web/style /opt/transmission-ui/transmission-web-control \
-    && ln -s /usr/share/transmission/web/images /opt/transmission-ui/transmission-web-control \
-    && ln -s /usr/share/transmission/web/javascript /opt/transmission-ui/transmission-web-control \
-    && ln -s /usr/share/transmission/web/index.html /opt/transmission-ui/transmission-web-control/index.original.html \
-    && rm -rf /tmp/* /var/tmp/* /var/lib/apt/lists/* \
-    && groupmod -g 1000 users \
-    && useradd -u 911 -U -d /config -s /bin/false abc \
-    && usermod -G users abc
+RUN apt-get update && apt-get -y upgrade \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates dumb-init openvpn privoxy python3 \
+       tzdata dnsutils iputils-ping ufw iptables nftables iproute2 procps util-linux \
+       openssh-client git jq curl wget unrar unzip bc natpmpc \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -u 911 -U -G users -d /config -s /bin/false abc
 
+COPY --from=transmission-uis --chown=0:0 /opt/transmission-ui /opt/transmission-ui
+# Keep the "Original" link in Transmission Web Control working with Transmission 4.
+RUN set -eu; \
+    twc=/opt/transmission-ui/transmission-web-control; \
+    cp -a --update=none /usr/share/transmission/public_html/. "$twc/"; \
+    cp /usr/share/transmission/public_html/index.html "$twc/index.original.html"
 
-# Add configuration and scripts
-ADD openvpn/ /etc/openvpn/
-ADD transmission/ /etc/transmission/
-ADD scripts /etc/scripts/
-ADD privoxy/scripts /opt/privoxy/
+VOLUME /data /config
+# PIA's private CA is used only for the port forwarding API on the tunnel.
+ADD --checksum=sha256:32e9b1d1433ea97614f2a14c6e358e3f57c0570cc9f6b2ee812699ba696c66ab \
+    https://raw.githubusercontent.com/pia-foss/manual-connections/fc2dd73a1ccfb5458c56a005b4592476d12f4875/ca.rsa.4096.crt /etc/openvpn/pia-ca.crt
+COPY openvpn/ /etc/openvpn/
+COPY transmission/ /etc/transmission/
+COPY scripts/ /etc/scripts/
+COPY privoxy/scripts/ /opt/privoxy/
 
 ENV OPENVPN_USERNAME=**None** \
-    OPENVPN_PASSWORD=**None** \
     OPENVPN_PROVIDER=**None** \
     OPENVPN_OPTS= \
-    GLOBAL_APPLY_PERMISSIONS=true \
+    GLOBAL_APPLY_PERMISSIONS= \
     TRANSMISSION_HOME=/config/transmission-home \
     TRANSMISSION_RPC_PORT=9091 \
-    TRANSMISSION_RPC_USERNAME= \
-    TRANSMISSION_RPC_PASSWORD= \
-    TRANSMISSION_DOWNLOAD_DIR=/data/completed \
-    TRANSMISSION_INCOMPLETE_DIR=/data/incomplete \
-    TRANSMISSION_WATCH_DIR=/data/watch \
     CREATE_TUN_DEVICE=true \
     ENABLE_UFW=false \
     UFW_ALLOW_GW_NET=false \
@@ -68,10 +65,9 @@ ENV OPENVPN_USERNAME=**None** \
     WEBPROXY_ENABLED=false \
     WEBPROXY_PORT=8118 \
     WEBPROXY_USERNAME= \
-    WEBPROXY_PASSWORD= \
     LOG_TO_STDOUT=false \
     HEALTH_CHECK_HOST=google.com \
-    SELFHEAL=false
+    SELFHEAL=true
 
 HEALTHCHECK --interval=1m CMD /etc/scripts/healthcheck.sh
 
@@ -79,7 +75,7 @@ HEALTHCHECK --interval=1m CMD /etc/scripts/healthcheck.sh
 ARG REVISION
 ENV REVISION=${REVISION:-""}
 
-# Compatability with https://hub.docker.com/r/willfarrell/autoheal/
+# Compatibility with https://hub.docker.com/r/willfarrell/autoheal/
 LABEL autoheal=true
 
 # Expose ports and run

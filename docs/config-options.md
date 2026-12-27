@@ -1,42 +1,26 @@
-### Required environment options
+# Configuration options
 
-| Variable           | Function                          | Example                                                                                                 |
-| ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `OPENVPN_PROVIDER` | Sets the OpenVPN provider to use. | `OPENVPN_PROVIDER=provider`. Supported providers and their config values are listed in the table above. |
-| `OPENVPN_USERNAME` | Your OpenVPN username             | `OPENVPN_USERNAME=asdf`                                                                                 |
-| `OPENVPN_PASSWORD` | Your OpenVPN password, beware of special charcters. Docker run vs docker-compose (using yaml) interprete special characters differently, see  [Yaml special characters](https://support.asg.com/mob/mvw/10_0/mv_ag/using_quotes_with_yaml_special_characters.htm)             | `OPENVPN_PASSWORD=asdf`                                                                                 |
+## Provider and credentials
 
-Docker secrets are available to define OPENVPN_USER and OPENVPN_PASSWORD.
+Set `OPENVPN_PROVIDER` to a [provider identifier](supported-providers.md) or use `CUSTOM` for a local profile. A trusted `OPENVPN_CONFIG_URL` can supply a profile without a provider. Keep signed URLs private.
 
-* remove OPENVPN_USERNAME, OPENVPN_PASSWORD from environment.
-* write your credentials in one file: openvpn_creds
-* add to your compose yaml:
+Use the [two-line secrets in the Compose example](run-container.md#configure-compose) for VPN and RPC credentials. You can instead set `OPENVPN_USERNAME` and `OPENVPN_PASSWORD` as environment variables. With both omitted, the service can use an existing private `/config/openvpn-credentials.txt` file. The `openvpn_creds` secret takes precedence.
 
-```yaml
-version: '3.8'
-services:
- transmission:
-    ....
-    secrets:
-        - openvpn_creds
-
-secrets:
-    openvpn_creds:
-        file: ./openvpn_creds
-```
-
-### Network configuration options
+## Network configuration options
 
 | Variable            | Function                                                                                            | Example                                                                                                        |
 | ------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `OPENVPN_CONFIG`    | Sets the OpenVPN endpoint to connect to.                                                            | `OPENVPN_CONFIG=UK Southampton`                                                                                |
+| `OPENVPN_CONFIG`    | Choose a profile without the .ovpn suffix. Separate multiple choices with commas.                                                            | `OPENVPN_CONFIG=UK Southampton`                                                                                |
 | `OPENVPN_OPTS`      | Will be passed to OpenVPN on startup                                                                | See [OpenVPN doc](https://openvpn.net/index.php/open-source/documentation/manuals/65-openvpn-20x-manpage.html) |
 | `LOCAL_NETWORK`     | Sets the local network that should have access. Accepts comma separated list.                       | `LOCAL_NETWORK=192.168.0.0/24`                                                                                 |
 | `CREATE_TUN_DEVICE` | Creates /dev/net/tun device inside the container, mitigates the need to mount the device from the host | `CREATE_TUN_DEVICE=true`                                                                                       |
-| `PEER_DNS`          | Controls whether to use the DNS provided by the OpenVPN endpoint. | To use your host DNS rather than what is provided by OpenVPN, set `PEER_DNS=false`.  This allows for potential DNS leakage. |
+| `PEER_DNS`          | Use the DNS provided by OpenVPN. Transmission can only query resolvers routed over the tunnel. | `PEER_DNS=true` |
 | `PEER_DNS_PIN_ROUTES` | Controls whether to force traffic to peer DNS through the OpenVPN tunnel. | To disable this default, set `PEER_DNS_PIN_ROUTES=false`. |
+| `OPENVPN_CONFIG_SEQUENTIAL` | Rotate multiple profiles across starts instead of choosing randomly. | `OPENVPN_CONFIG_SEQUENTIAL=true` |
+| `OVERRIDE_DNS` | Use a specific resolver even if the VPN pushes DNS. Number multiple entries with `_1`, `_2` and so on. | `OVERRIDE_DNS_1=10.0.0.53` |
+| `CONFIG_MOD_RESOLV_CONF_SCRIPTS` | Remove incompatible provider calls to `/etc/openvpn/update-resolv-conf`. Set to 0 to keep them. | `CONFIG_MOD_RESOLV_CONF_SCRIPTS=1` |
 
-### Timezone option
+## Timezone option
 
 Set a custom timezone in tz database format. Look [here](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) for a list of valid timezones. Defaults to UTC.
 
@@ -44,9 +28,19 @@ Set a custom timezone in tz database format. Look [here](https://en.wikipedia.or
 | -------- | ------------ | -------- |
 | `TZ`     | Set Timezone | `TZ=UTC` |
 
-### Firewall configuration options
+## VPN kill switch
 
-When enabled, the firewall blocks everything except traffic to the peer port and traffic to the rpc port from the LOCAL_NETWORK and the internal docker gateway.
+The route-up hook installs a mandatory nftables policy before launching Transmission. The kernel matches the socket owner's UID and the VPN interface index for IPv4 and IPv6. If the tunnel drops, the index disappears, or a route switches to Ethernet, the kernel drops traffic immediately, including packets from existing outbound connections. The rules stay in place during shutdown. Reconnecting replaces them atomically. If the policy cannot be installed, Transmission stays stopped.
+
+Use Linux containers with their own network namespace, `NET_ADMIN`, TUN, nftables and connection tracking. Avoid host networking and sharing the namespace with privileged containers. OpenVPN and provider setup need ordinary network access. The policy covers Transmission and, when enabled, Privoxy. It does not protect unrelated processes, sidecars or custom root scripts.
+
+* Only replies to incoming TCP requests on the configured RPC and proxy ports can leave outside the tunnel. Reply destinations are limited to IPv4 loopback, RFC 1918 addresses, IPv6 loopback, link-local and unique local IPv6 addresses. Publish ports only to trusted clients. `LOCAL_NETWORK` adds routes and does not create a general outbound exception.
+* Leave `PEER_DNS=true` when the provider pushes DNS. If it does not, choose a resolver accessible **through the tunnel** with `OVERRIDE_DNS_1`. Docker's `127.0.0.11` stub and direct LAN DNS are blocked for both protected services. The initial provider lookup happens before the VPN connects, so an override used at startup must also work then.
+* Inspect the active policy with `docker compose exec transmission nft list table inet transmission_vpn`. The drop counter includes blocked fallback attempts. A shell running as root has different permissions from the daemon.
+
+## Firewall configuration options
+
+UFW is an optional inbound firewall. The VPN kill switch works independently of UFW and `DROP_DEFAULT_ROUTE`. UFW permits incoming peer traffic and limits RPC access to the configured local networks and Docker gateway.
 
 If TRANSMISSION_PEER_PORT_RANDOM_ON_START is enabled then it allows traffic to the range of peer ports defined by TRANSMISSION_PEER_PORT_RANDOM_HIGH and TRANSMISSION_PEER_PORT_RANDOM_LOW.
 
@@ -57,23 +51,25 @@ If TRANSMISSION_PEER_PORT_RANDOM_ON_START is enabled then it allows traffic to t
 | `UFW_EXTRA_PORTS`             | Allows the comma separated list of ports through the firewall. Respects UFW_ALLOW_GW_NET.                                   | `UFW_EXTRA_PORTS=9910,23561,443`   |
 | `UFW_DISABLE_IPTABLES_REJECT` | Prevents the use of `REJECT` in the `iptables` rules, for hosts without the `ipt_REJECT` module (such as the Synology NAS). | `UFW_DISABLE_IPTABLES_REJECT=true` |
 
-### Health check option
+## Health check option
 
-Because your VPN connection can sometimes fail, Docker will run a health check on this container every 5 minutes to see if the container is still connected to the internet. By default, this check is done by pinging google.com once. You change the host that is pinged.
+Docker checks the container every minute. The check verifies the processes, Transmission user, firewall rules, tunnel address and enabled RPC listener. It resolves the host as the restricted user and pings it through the VPN. Choose a host that answers ICMP over the tunnel. A numeric IPv4 address skips DNS verification.
+
+By default `SELFHEAL=true` stops the container after three consecutive failures. Use a Docker restart policy for automatic recovery. The example Compose file uses `restart: always`. Setting `SELFHEAL=false` leaves the firewall active. Defaults are `SELFHEAL_INTERVAL=1m`, `SELFHEAL_TIMEOUT=30s`, `SELFHEAL_START_PERIOD=0s` and `SELFHEAL_RETRIES=3`.
 
 | Variable            | Function                                                           | Example      |
 | ------------------- | ------------------------------------------------------------------ | ------------ |
 | `HEALTH_CHECK_HOST` | this host is pinged to check if the network connection still works | `google.com` |
 
-### Permission configuration options
+## Permission configuration options
 
-By default, the startup script applies a default set of permissions and ownership on the transmission download, watch and incomplete directories. The GLOBAL_APPLY_PERMISSIONS directive can be used to disable this functionality.
+With an explicit `PUID`, startup applies ownership and permissions recursively to configured download, watch and incomplete directories unless `GLOBAL_APPLY_PERMISSIONS=false`. Without an explicit `PUID`, startup preserves existing data directories and creates missing ones for UID 911. Set `GLOBAL_APPLY_PERMISSIONS=true` to opt into recursive changes. Use dedicated directories and check their contents first.
 
 | Variable                   | Function                               | Example                          |
 | -------------------------- | -------------------------------------- | -------------------------------- |
 | `GLOBAL_APPLY_PERMISSIONS` | Disable setting of default permissions | `GLOBAL_APPLY_PERMISSIONS=false` |
 
-### Alternative Web UIs
+## Alternative Web UIs
 
 This container comes bundled with some alternative Web UIs:
 
@@ -90,17 +86,16 @@ to either `combustion`, `kettu`, `transmission-web-control`, `flood-for-transmis
 | ----------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `TRANSMISSION_WEB_UI`   | Use the specified bundled web UI | `TRANSMISSION_WEB_UI=combustion` <br>`TRANSMISSION_WEB_UI=kettu` <br>`TRANSMISSION_WEB_UI=transmission-web-control` <br>`TRANSMISSION_WEB_UI=flood-for-transmission` <br>`TRANSMISSION_WEB_UI=shift` |
 
-### User configuration options
+## User configuration options
 
-By default, everything will run as the root user. However, it is possible to change who runs the transmission process.
-You may set the following parameters to customize the user id that runs Transmission.
+Transmission runs as UID and GID 911 by default, with no Linux capabilities. UID 0 is rejected because OpenVPN needs independent access to the network. When upgrading an existing installation, ensure the selected user can traverse the config volume and write to download directories. To use an existing owner without changing permissions recursively, set `PUID`, `PGID` and `GLOBAL_APPLY_PERMISSIONS=false`.
 
 | Variable | Function                                    | Example     |
 | -------- | ------------------------------------------- | ----------- |
 | `PUID`   | Sets the user id who will run transmission  | `PUID=1003` |
 | `PGID`   | Sets the group id for the transmission user | `PGID=1003` |
 
-### Transmission configuration options
+## Transmission configuration options
 
 In previous versions of this container the settings were not persistent but was generated from environment variables on container startup.
 This had the benefit of being very explicit and reproducable but you had to provide Transmission config as environment variables if you
@@ -125,29 +120,30 @@ For example:
 
 A full list of variables can be found in the Transmission documentation [here](https://github.com/transmission/transmission/blob/main/docs/Editing-Configuration-Files.md#options).
 
-All variables overridden by environment variables will be logged during startup.
+Startup logs list the overridden setting names and omit their values. Directory settings saved in the UI persist unless you set the corresponding environment variable. Provide writable directories for custom locations. An unreadable or corrupt settings file stops startup. Repair it or move it aside to regenerate the defaults, then check authentication before restarting.
+
+For boolean Transmission settings use true/false, yes/no, on/off or 1/0. A leading zero makes `TRANSMISSION_UMASK` octal. For example, `022` and decimal `18` are equivalent.
 
 PS: `TRANSMISSION_BIND_ADDRESS_IPV4` will automatically be overridden to the IP assigned to your OpenVPN tunnel interface.
-This ensures that Transmission only listens for torrent traffic on the VPN interface and is part of the fail-safe mechanisms.
+The IPv6 peer bind address uses the VPN IPv6 address when available and loopback otherwise. For an IPv4-only VPN, disable IPv6 on the container network if other services could use a separate IPv6 route.
 
-### Dropping default route from iptables (advanced)
+## Dropping the default route (advanced)
 
-Some VPNs do not override the default route, but rather set other routes with a lower metric.
-This might lead to the default route (your untunneled connection) being used.
+Some VPNs leave the original default route in place. The mandatory firewall blocks Transmission from using it for outbound connections.
 
 To drop the default route set the environment variable `DROP_DEFAULT_ROUTE` to `true`.
 
-_Note_: This is not compatible with all VPNs. You can check your iptables routing with the `ip r` command in a running container.
+Removing this route can interfere with VPN reconnection and local access. Check routing with `ip route` in a running container.
 
-### Changing logging locations
+## Changing logging locations
 
 By default, Transmission will log to a file in `TRANSMISSION_HOME/transmission.log`.
 
 To log to stdout instead set the environment variable `LOG_TO_STDOUT` to `true`.
 
-_Note_: By default, stdout is what container engines read logs from. Set this to true to have Tranmission logs in commands like `docker logs` and `kubectl logs`. OpenVPN currently only logs to stdout.
+_Note_: By default, stdout is what container engines read logs from. Set this to true to have Transmission logs in commands like `docker logs` and `kubectl logs`. OpenVPN currently only logs to stdout.
 
-### Custom scripts
+## Custom scripts
 
 If you ever need to run custom code before or after Transmission is executed or stopped, you can use the custom scripts feature.
 Custom scripts are located in the /scripts directory which is empty by default.
@@ -167,10 +163,10 @@ Once /scripts is mounted you'll need to write your custom code in the following 
 
 Don't forget to include the #!/bin/bash shebang and to make the scripts executable using chmod a+x
 
-### Debugging
+## Debugging
 
-By default, commands are not echoed to stdout before being processed. Setting DEBUG to any value other than the string false will trigger command echo (set -x) for all bash scripts.
+By default, commands are not echoed to stdout before being processed. Set `DEBUG=true` to trace startup steps. Credential handling disables tracing. Check logs for sensitive information before sharing them.
 
 | Variable                              | Function |Example|
 | ----------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-|DEBUG|Echo all commands to stdout.|DEBUG=true|
+|DEBUG|Trace startup commands.|DEBUG=true|

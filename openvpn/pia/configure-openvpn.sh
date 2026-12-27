@@ -1,32 +1,18 @@
 #!/bin/bash
-
-set -e
-
-# These are the possible bundles from PIA
-# https://www.privateinternetaccess.com/openvpn/openvpn.zip
-# https://www.privateinternetaccess.com/openvpn/openvpn-strong.zip
-# https://www.privateinternetaccess.com/openvpn/openvpn-tcp.zip
-# https://www.privateinternetaccess.com/openvpn/openvpn-strong-tcp.zip
-
-source /etc/openvpn/utils.sh
-
-baseURL="https://www.privateinternetaccess.com/openvpn"
-PIA_OPENVPN_CONFIG_BUNDLE=${PIA_OPENVPN_CONFIG_BUNDLE:-"openvpn"}
-
-if [ -z "$VPN_PROVIDER_HOME" ]; then
-    echo "ERROR: Need to have VPN_PROVIDER_HOME set to call this script" && exit 1
-fi
-
-# Delete all files for PIA provider, except scripts
-find "$VPN_PROVIDER_HOME" -type f ! -name "*.sh" -delete
-
-# Download and extract wanted bundle into temporary file
-tmp_file=$(mktemp)
-echo "Downloading OpenVPN config bundle $PIA_OPENVPN_CONFIG_BUNDLE into temporary file $tmp_file"
-curl -sSL --cookie /dev/null "${baseURL}/${PIA_OPENVPN_CONFIG_BUNDLE}.zip" -o "$tmp_file"
-
-echo "Extract OpenVPN config bundle into PIA directory $VPN_PROVIDER_HOME"
-unzip -qjo "$tmp_file" -d "$VPN_PROVIDER_HOME"
-
-# Select a random server as default.ovpn
-ln -sf "$(find "$VPN_PROVIDER_HOME" -name "*.ovpn" | shuf -n 1)" "$VPN_PROVIDER_HOME"/default.ovpn
+# Sourced by start.sh. Keep provider-specific variables in the subshell.
+(
+    : "${VPN_PROVIDER_HOME:?Set VPN_PROVIDER_HOME}"
+    installer=$(dirname -- "${BASH_SOURCE[0]}")/../installBundle.py
+    if [[ -n ${PIA_CUSTOM_BUNDLE:-} ]]; then
+        python3 "$installer" "$VPN_PROVIDER_HOME" --file "$PIA_CUSTOM_BUNDLE"
+    else
+        # PIA supports openvpn, openvpn-strong, openvpn-tcp and openvpn-strong-tcp.
+        bundle=${PIA_OPENVPN_CONFIG_BUNDLE:-openvpn}
+        if [[ ! $bundle =~ ^[a-zA-Z0-9_-]+$ ]]; then
+            echo "Invalid PIA_OPENVPN_CONFIG_BUNDLE name" >&2
+            exit 1
+        fi
+        python3 "$installer" "$VPN_PROVIDER_HOME" \
+            --url "https://www.privateinternetaccess.com/openvpn/$bundle.zip"
+    fi
+)

@@ -1,157 +1,106 @@
-#!/bin/bash 
-#export PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin:/root/bin
-# Source our persisted env variables from container startup
-## this is an amalgamation of two scripts to keep my PIA working, credit to the main authors, the original scripts linked in the READ.ME
-#v0.2
+#!/bin/bash
+# Launched by transmission/start.sh with the effective home and OpenVPN route
+# environment. Keep passwords, tokens and signed payloads out of xtrace and argv.
+set +x
+set -eo pipefail
 
-source /etc/openvpn/utils.sh
-
-. /etc/transmission/environment-variables.sh
-
-# Settings
-TRANSMISSION_PASSWD_FILE=/config/transmission-credentials.txt
-
-transmission_username=$(head -1 ${TRANSMISSION_PASSWD_FILE})
-transmission_passwd=$(tail -1 ${TRANSMISSION_PASSWD_FILE})
-pia_client_id_file=/etc/transmission/pia_client_id
-transmission_settings_file=${TRANSMISSION_HOME}/settings.json
-
-sleep 5
-
-###### PIA Variables ######
-curl_max_time=15
-curl_retry=5
-curl_retry_delay=15
-user=$(sed -n 1p /config/openvpn-credentials.txt)
-pass=$(sed -n 2p /config/openvpn-credentials.txt)
-pf_host=$(ip route | grep tun | grep -v src | head -1 | awk '{ print $3 }')
-
-###### Nextgen PIA port forwarding      ##################
-
-get_auth_token () {
-  tok=$(curl --silent --show-error --request POST --max-time $curl_max_time \
-      --user "$user:$pass" \
-      "https://www.privateinternetaccess.com/gtoken/generateToken" | jq -r '.token')
-  [ $? -ne 0 ] && echo "Failed to acquire new auth token" && exit 1
-  #echo "$tok"
-}
-
-get_sig () {
-  pf_getsig=$(curl --insecure --get --silent --show-error \
-    --retry $curl_retry --retry-delay $curl_retry_delay --max-time $curl_max_time \
-    --data-urlencode "token=$tok" \
-    $verify \
-    "https://$pf_host:19999/getSignature")
-  if [ "$(echo $pf_getsig | jq -r .status)" != "OK" ]; then
-    echo "$(date): getSignature error"
-    echo $pf_getsig
-    echo "the has been a fatal_error"
-  fi
-  pf_payload=$(echo $pf_getsig | jq -r .payload)
-  pf_getsignature=$(echo $pf_getsig | jq -r .signature)
-  pf_port=$(echo $pf_payload | base64 -d | jq -r .port)
-  pf_token_expiry_raw=$(echo $pf_payload | base64 -d | jq -r .expires_at)
-  if date --help 2>&1 /dev/null | grep -i 'busybox' > /dev/null; then
-    pf_token_expiry=$(date -D %Y-%m-%dT%H:%M:%S --date="$pf_token_expiry_raw" +%s)
-  else
-    pf_token_expiry=$(date --date="$pf_token_expiry_raw" +%s)
-  fi
-}
-
-bind_port () {
-  pf_bind=$(curl --insecure --get --silent --show-error \
-      --retry $curl_retry --retry-delay $curl_retry_delay --max-time $curl_max_time \
-      --data-urlencode "payload=$pf_payload" \
-      --data-urlencode "signature=$pf_getsignature" \
-      $verify \
-      "https://$pf_host:19999/bindPort")
-  if [ "$(echo $pf_bind | jq -r .status)" = "OK" ]; then
-    echo "Reserved Port: $pf_port  $(date)"		
-  else  
-    echo "$(date): bindPort error"
-    echo $pf_bind
-    echo "the has been a fatal_error"
-  fi
-}
-
-bind_trans () {
-new_port=$pf_port
-#
-# Now, set port in Transmission
-#
-
-# Check if transmission remote is set up with authentication
-auth_enabled=$(grep 'rpc-authentication-required\"' "$transmission_settings_file" \
-                   | grep -oE 'true|false')
-
-
-if [[ "true" = "$auth_enabled" ]]
-  then
-  echo "transmission auth required"
-  myauth="--auth $transmission_username:$transmission_passwd"
-else
-    echo "transmission auth not required"
-    myauth=""
+gateway=${route_vpn_gateway:-${ifconfig_remote:-}}
+host=${common_name:-}
+if [[ ! $gateway =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ||
+      ! $host =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ || -z $dev ]]; then
+    echo 'PIA port forwarding requires the VPN gateway and authenticated peer name' >&2
+    exit 1
 fi
 
-# make sure transmission is running and accepting requests
-echo "waiting for transmission to become responsive"
-until torrent_list="$(transmission-remote $TRANSMISSION_RPC_PORT $myauth -l)"; do sleep 10; done
-echo "transmission became responsive"
-output="$(echo "$torrent_list" | tail -n 2)"
-echo "$output"
+request=(curl --fail --silent --show-error --max-time 15 --retry 3 --retry-delay 5
+         --interface "$dev" --noproxy '*')
+# Connect to the private gateway while validating the server certificate
+# against the same hostname OpenVPN authenticated.
+gateway_request=("${request[@]}" --get --cacert /etc/openvpn/pia-ca.crt
+                 --connect-to "$host:19999:$gateway:19999")
 
-# get current listening port
-transmission_peer_port=$(transmission-remote $TRANSMISSION_RPC_PORT $myauth -si | grep Listenport | grep -oE '[0-9]+')
-if [[ "$new_port" != "$transmission_peer_port" ]]; then
-  if [[ "true" = "$ENABLE_UFW" ]]; then
-    echo "Update UFW rules before changing port in Transmission"
+get_reservation() {
+    local token response details
+    token=$(jq -Rn '
+      [inputs | rtrimstr("\r")] |
+      if length >= 2 then {username: .[0], password: .[1]} else error("Missing PIA credentials") end
+    ' < /config/openvpn-credentials.txt |
+        "${request[@]}" --header 'Content-Type: application/json' --data-binary @- \
+          https://www.privateinternetaccess.com/api/client/v2/token |
+        jq -er '.token | strings | select(length > 0)') || {
+        echo 'Failed to obtain a PIA authentication token' >&2
+        exit 1
+    }
 
-    echo "denying access to $transmission_peer_port"
-    ufw deny "$transmission_peer_port"
-
-    echo "allowing $new_port through the firewall"
-    ufw allow "$new_port"
-  fi
-
-  echo "setting transmission port to $new_port"
-  transmission-remote ${TRANSMISSION_RPC_PORT} ${myauth} -p "$new_port"
-
-  echo "Checking port..."
-  sleep 10
-  transmission-remote ${TRANSMISSION_RPC_PORT} ${myauth} -pt
-else
-    echo "No action needed, port hasn't changed"
-fi
+    response=$(printf %s "$token" | "${gateway_request[@]}" --data-urlencode token@- \
+        "https://$host:19999/getSignature" | jq -ec 'select(.status == "OK")') || {
+        echo 'PIA did not issue a port forwarding signature for this server' >&2
+        exit 1
+    }
+    payload=$(jq -er '.payload | strings | select(length > 0)' <<< "$response")
+    signature=$(jq -er '.signature | strings | select(length > 0)' <<< "$response")
+    details=$(printf %s "$payload" | base64 -d)
+    port=$(jq -er '.port | numbers | select(. >= 1 and . <= 65535 and . == floor)' <<< "$details")
+    expires=$(date -d "$(jq -er '.expires_at | strings | select(length > 0)' <<< "$details")" +%s)
+    if (( expires <= $(date +%s) )); then
+        echo 'PIA issued an expired port reservation' >&2
+        exit 1
+    fi
 }
-echo "Running functions for token based port fowarding"
-get_auth_token
-get_sig
-bind_port
-bind_trans
-format_expiry=$(date -d @$pf_token_expiry)
-echo "#######################"
-echo "        SUCCESS        "
-echo "#######################"
-echo "Port: $pf_port"
-echo "Expiration $format_expiry"
-echo "#######################"
-echo "Entering infinite while loop"
-echo "Every 15 minutes, check port status"
-pf_minreuse=$(( 60 * 60 * 24 * 7 ))
-pf_remaining=$((  $pf_token_expiry - $(date +%s) ))
+
+bind_port() {
+    "${gateway_request[@]}" --data-urlencode payload@/dev/fd/3 --data-urlencode signature@/dev/fd/4 \
+        "https://$host:19999/bindPort" 3< <(printf %s "$payload") 4< <(printf %s "$signature") |
+        jq -e '.status == "OK"' >/dev/null || {
+        echo 'PIA failed to bind the requested port' >&2
+        exit 1
+    }
+}
+
+update_transmission() {
+    local settings="$TRANSMISSION_HOME/settings.json" url rpc_port old_port username password attempt
+    local -a remote
+    url=$(jq -er '.["rpc-url"] // .rpc_url // "/transmission/"' "$settings")
+    rpc_port=$(jq -er '.["rpc-port"] // .rpc_port // 9091' "$settings")
+    [[ $url == /* && $rpc_port =~ ^[0-9]+$ ]] || exit 1
+    remote=(transmission-remote "http://localhost:$rpc_port${url%/}")
+    local TR_AUTH=
+    if jq -e '.["rpc-authentication-required"] or .rpc_authentication_required' "$settings" >/dev/null; then
+        {
+            IFS= read -r username
+            IFS= read -r password
+        } < /config/transmission-credentials.txt
+        TR_AUTH="$username:$password"
+        remote+=(-ne)
+    fi
+
+    for ((attempt = 1; attempt <= 12; attempt++)); do
+        if old_port=$(TR_AUTH=$TR_AUTH "${remote[@]}" -j -si |
+                jq -er '.result.peer_port // .arguments["peer-port"] | numbers'); then
+            if [[ $old_port != "$port" ]]; then
+                if [[ $ENABLE_UFW == true ]]; then
+                    ufw deny "$old_port"
+                    ufw allow "$port"
+                fi
+                TR_AUTH=$TR_AUTH "${remote[@]}" -p "$port"
+            fi
+            return 0
+        fi
+        sleep 5
+    done
+    echo 'Transmission RPC did not become ready for port forwarding' >&2
+    exit 1
+}
 
 while true; do
-	pf_remaining=$((  $pf_token_expiry - $(date +%s) ))
-	if [ $pf_remaining -lt $pf_minreuse ]; then
-		echo "60 day port reservation reached"
-		echo "Getting a new one"
-		get_auth_token
-		get_sig
-		bind_port
-		bind_trans
-	fi
-	sleep 900 &
-	wait $!
-	bind_port
+    get_reservation
+    bind_port
+    update_transmission
+    echo "PIA reserved port $port"
+    # Renew the binding every 15 minutes. Refresh the reservation before expiry.
+    while (( expires - $(date +%s) > 1800 )); do
+        sleep 900
+        bind_port
+    done
+    sleep 60
 done

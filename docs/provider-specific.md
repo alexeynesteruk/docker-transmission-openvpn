@@ -1,118 +1,59 @@
-## COMING SOON
+# Provider settings
 
-**NOTE:** This page is just moved from it's previous location. A re-write is coming.
-I'm [on it (#1558)](https://github.com/haugene/docker-transmission-openvpn/issues/1558)
+## CyberGhost
 
-### NORDVPN
+Generate a new OpenVPN profile with CyberGhost. Keep it outside the repository and mount its directory read-only. For `OPENVPN_PROVIDER=CYBERGHOST`, the default path is `/etc/openvpn/cyberghost/default.ovpn`. Include the matching certificate and key files if your profile references them. Use your provider's OpenVPN credentials or an `openvpn_creds` Docker secret.
 
-The update script is based on the NordVPN API. The API sends back the best recommended OpenVPN configuration file based on the filters given.
+```yaml
+volumes:
+  - /path/to/private/cyberghost:/etc/openvpn/cyberghost:ro
+```
 
-Available ENV variables in the container to define via the NordVPN API the file to use are:
+The container adjusts a temporary copy for read-only mounts. Only use profiles and repositories you trust. OpenVPN profiles and provider setup scripts can run commands in the container.
 
-| Variable           | Function                                                                                                                                                            | Example                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `NORDVPN_COUNTRY`  | Two character country code. See [/servers/countries](https://api.nordvpn.com/v1/servers/countries) for full list.                                                   | `NORDVPN_COUNTRY=US`          |
-| `NORDVPN_CATEGORY` | Server type (P2P, Standard, etc). See [/servers/groups](https://api.nordvpn.com/v1/servers/groups) for full list. Use either `title` or `identifier` from the list. | `NORDVPN_CATEGORY=legacy_p2p` |
-| `NORDVPN_PROTOCOL` | Either `tcp` or `udp`. (values identifier more available at https://api.nordvpn.com/v1/technologies, may need script adaptation)                                    | `NORDVPN_PROTOCOL=tcp`        |
-| `NORDVPN_SERVER` | Set VPN server FQDN to use, bypasses API recommendations and downloads server's config file. | NORDVPN_SERVER= sg460.nordvpn.com|
+## Private Internet Access
 
-The file is then downloaded using the API to find the best server according to the variables, here an albanian, using tcp:
+PIA downloads its OpenVPN bundle by default. To use a previously downloaded ZIP, mount the file and set `PIA_CUSTOM_BUNDLE` to its path inside the container. A missing or invalid ZIP stops startup.
 
-* selecting server (limit answer to 1): [ANSWER]= https://api.nordvpn.com/v1/servers/recommendations?filters[country_id]=2&filters[servers_technologies][identifier]=openvpn_tcp&filters[servers_group][identifier]=legacy_group_category&limit=1
-* download selected server's config: https://downloads.nordcdn.com/configs/files/ovpn_[NORDVPN_PROTOCOL]/servers/[ANSWER.0.HOSTNAME][] => https://downloads.nordcdn.com/configs/files/ovpn_tcp/servers/al9.nordvpn.com.tcp.ovpn
+The port updater uses the authenticated tunnel gateway and the PIA token API. Select a region with port forwarding and supply RPC credentials if you enable RPC authentication. Use `DISABLE_PORT_UPDATER=true` to disable automatic forwarding.
 
-One optional ENV var NORDVPN_TESTS can take value from 1 to 4. Expected generic results are written to logs.
+## VyprVPN
 
-| NORDVPN_TESTS | Comment | 
-| --------------------- | --------------------- | 
-| 1 | Test when nothing is set: All NORDVPN_{COUNTRY, PROTOCOL, CATEGORY} are not set |
-| 2 | Test when category is not set: NORDVPN_{COUNTRY, PROTOCOL} are set, NORDVPN_CATEGORY is not set  |
-| 3 | Test when api returns no result, send a warning with current parameters.  |
-| 4 | Test when NORDVPN_SERVER is set, config file should be downloaded.
+Profiles come from the external config repository. Set `OPENVPN_CONFIG` to a profile name such as `United Kingdom`. An omitted name selects a random profile if the provider has no default. Legacy names ending in `-128` or `-256` fall back to the matching unsuffixed profile.
 
-get list of servers and load:
-`curl --silent https://api.nordvpn.com/server/stats | jq '. | to_entries|sort_by(.value.percent) | "\(.[].key): \(.[].value.percent)"'`
+## NordVPN
 
-get load of a specific server:
-`curl --silent https://api.nordvpn.com/server/stats/ca1509.nordvpn.com | jq '.percent'`
+Use NordVPN service credentials for OpenVPN. The default protocol is UDP. Unrecognized filters, empty recommendations and invalid downloads stop startup. Set `NORDVPN_SERVER` to a full NordVPN server name to bypass recommendations.
 
-get list of available servers: `curl --silent https://api.nordvpn.com/server/stats | jq '. |to_entries | .[].key')`
+| Variable | Selection | Example |
+| --- | --- | --- |
+| `NORDVPN_COUNTRY` | Two-letter country code | `US` |
+| `NORDVPN_CATEGORY` | Server group title or identifier | `legacy_p2p` |
+| `NORDVPN_PROTOCOL` | Transport | `udp` or `tcp` |
+| `NORDVPN_SERVER` | Explicit hostname | `sg460.nordvpn.com` |
 
-### OVPN
+The optional `NORDVPN_TESTS` presets override recommendation filters for diagnostics. Preset 1 selects unrestricted UDP, 2 selects TCP in Estonia, 3 adds the obfuscated server group to preset 2, and 4 uses US TCP with an explicit server if supplied. Remove this variable after testing.
 
-The selection script parses the file names of the available on the official contrib repo (https://github.com/haugene/vpn-configs-contrib/tree/main/openvpn/ovpn).
+## OVPN
 
-OVPN utilizes ENV variables:
+The external selection script uses the [OVPN profile names](https://github.com/haugene/vpn-configs-contrib/tree/main/openvpn/ovpn).
 
 | Variable           | Function                                                                                                                                                            | Example                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | `OVPN_PROTOCOL`  | Specifies either TCP or UDP selection                                                  | `OVPN_PROTOCOL=udp`          |
 | `OVPN_COUNTRY` | Specifies the country to connect to. | `OVPN_COUNTRY=us` |
 | `OVPN_CITY` | Specifies the city to connect to. | `OVPN_CITY=chicago` |
-| `OVPN_CONNECTION` | Uses either standard or multihop VPN connections.  Currntly, OVPN only supports UDP. | `OVPN_CONNECTION=multihop`        |
+| `OVPN_CONNECTION` | Uses either standard or multihop VPN connections.  Use a protocol available for the requested city. | `OVPN_CONNECTION=multihop`        |
 
-As of August 29, 2022, the following options are available:
-| Type          | Options                                                                                                                                                            | Example                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `multihop`  | toronto (ca), zurich (ch), chicago (us), new-york (us), any-city (se)         | `OVPN_COUNTRY=ca   OVPN_CITY=toronto`          |
-| `standard` | vienna (at), sydney (au), toronto (ca) , zurich (ch), erfurt (de), frankfurt (de), offenbach (de), copenhagen (dk), madrid (es), helsinki (fl), paris (fr), london (gb), milan (it), tokyo (jp), oslo (no), warsaw (pl), bucharest (ro), gothenburg (se), malmo (se), stockholm (se), sundsvall (se), singapore (sg), kyiv (ua), atlanta (us), los-angeles (us), miami (us), new-york (us), any-city (de), any-city (se), any-city (us) | `OVPN_COUNTRY=us   OVPN_CITY=new-york` |
+Set all four OVPN variables together or specify `OPENVPN_CONFIG` directly. If neither is provided, the external repository supplies a default profile. Some profiles require IPv6.
 
+## NJAL.LA
 
-Review https://github.com/haugene/vpn-configs-contrib/tree/main/openvpn/ovpn for updates to country and city options.  
-
-
-### MULLVAD & OVPN
-
-According to [(#1355)](https://github.com/haugene/docker-transmission-openvpn/issues/1355)
-ipv6 needs to be enabled for mullvad vpn
-this is an example for docker compose
-```yaml
-# ipv6 must be enabled for Mullvad to work
-        sysctls:
-            - "net.ipv6.conf.all.disable_ipv6=0"
-```
-or add following line to docker run
-```yaml
---sysctl net.ipv6.conf.all.disable_ipv6=0
-```
-
-The same is true for provider OVPN.
-
-### NJAL.LA
-
-[Njal.la](https://njal.la/vpn/) provides `.ovpn` configuration file. User
-needs to specify to enable ipv6.
-
-Here is a full example of `docker-compose.yml` file, assuming configuration file named `Njalla-VPN.ovpn`
-is under local `config` subdirectory.
+Enable IPv6 on the Docker network if your profile needs it. Use the [custom provider mount](supported-providers.md#local-profiles) and add this setting to the service.
 
 ```yaml
-version: '3.3'
-services:
-    transmission-openvpn:
-      cap_add:
-        - NET_ADMIN
-      volumes:
-        - ./config/Njalla-VPN.ovpn:/etc/openvpn/custom/default.ovpn:rw
-        - ./data:/data:rw
-      dns:
-        - 1.1.1.1
-      devices:
-        - /dev/net/tun
-      sysctls:
-        # must enable ipv6 to have njal.la work
-        - net.ipv6.conf.all.disable_ipv6=0
-      environment:
-        - OPENVPN_PROVIDER=CUSTOM
-        - OPENVPN_USERNAME=user
-        - OPENVPN_PASSWORD=pass
-        - LOCAL_NETWORK=192.168.1.0/24
-        - HEALTH_CHECK_HOST=google.com
-      ports:
-         - '9091:9091'
-      logging:
-        driver: json-file
-        options:
-          max-size: 10m
-      image: haugene/transmission-openvpn:latest
+sysctls:
+  net.ipv6.conf.all.disable_ipv6: "0"
 ```
+
+The VPN must carry IPv6 to reach IPv6-only destinations. Direct IPv6 fallback stays blocked.

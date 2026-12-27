@@ -1,58 +1,33 @@
 #!/bin/bash
+set -e -o pipefail
 
-
-# Source our persisted env variables from container startup
+# shellcheck source=/dev/null
 . /etc/transmission/environment-variables.sh
+# shellcheck source=openvpn/utils.sh
 source /etc/openvpn/utils.sh
 
-set_port()
-{
-  re='^[0-9]+$'
-  if ! [[ $1 =~ $re ]] ; then
-    echo "Privoxy: ERROR. Supplied port $1 is not a number" >&2; exit 1
-  fi
-
-  # Port: Specify the port which privoxy will listen on.  Please note
-  # that should you choose to run on a port lower than 1024 you will need
-  # to start privoxy using root.
-
-  if test "$1" -lt 1024
-  then
-    echo "privoxy: $1 is lower than 1024. Ports below 1024 are not permitted.";
-    exit 1
-  fi
-
-  echo "Privoxy: Setting port to $1";
-
-  # Set the port for the IPv4 interface
-  adr=$(ip -4  a show eth0| grep -oP "(?<=inet )([^/]+)")
-  adr=${adr:-"0.0.0.0"}
-  sed -i -E "s/^listen-address\s+127.*/listen-address ${adr}:$1/" "$2"
-
-  # Remove the listen-address for IPv6 for now. IPv6 compatibility should come later
-  sed -i -E "s/^listen-address\s+\[\:\:1.*//" "$2"
-}
-
-if [[ "${WEBPROXY_ENABLED}" = "true" ]]; then
-
-  echo "Privoxy: Starting"
-
-  PROXY_CONF=/etc/privoxy/config
-  echo "Privoxy: Using config file at $PROXY_CONF"
-
-  set_port "${WEBPROXY_PORT}" "${PROXY_CONF}"
-
-  /usr/sbin/privoxy --pidfile /opt/privoxy/pidfile ${PROXY_CONF}
-  sleep 1 # Give it one sec to start up, or at least create the pidfile
-
-  if [[ -f /opt/privoxy/pidfile ]]; then
-    privoxy_pid=$(cat /opt/privoxy/pidfile)
-    echo "Privoxy: Running as PID $privoxy_pid"
-  else
-    echo "Privoxy: ERROR. Did not start correctly, outputting logs"
-    echo
-    cat /var/log/privoxy/logfile
-    echo
-  fi
-
+[[ "$WEBPROXY_ENABLED" =~ ^[Tt][Rr][Uu][Ee]$ ]] || exit 0
+if [[ ! "$WEBPROXY_PORT" =~ ^[0-9]{4,5}$ ]] ||
+    (( 10#$WEBPROXY_PORT < 1024 || 10#$WEBPROXY_PORT > 65535 )); then
+    fatal_error "Privoxy requires WEBPROXY_PORT between 1024 and 65535"
 fi
+
+# Rebuild from the original on every reconnect. Never expose an unauthenticated
+# proxy on all interfaces when the container's address cannot be determined.
+if [[ -n "$WEBPROXY_BIND_ADDRESS" ]]; then
+    address=$(python3 -c 'import ipaddress, sys; print(ipaddress.IPv4Address(sys.argv[1]))' "$WEBPROXY_BIND_ADDRESS")
+else
+    address=$(ip -o -4 addr show dev eth0 up | awk '
+        $3 == "inet" && !found { split($4, ip, "/"); print ip[1]; found = 1 }')
+    [[ -n "$address" && "$address" != 0.0.0.0 ]] || fatal_error "Privoxy could not find an IPv4 address on eth0"
+fi
+echo "Privoxy listening on $address:$WEBPROXY_PORT"
+config=/etc/privoxy/config-vpn
+awk -v listen="$address:$WEBPROXY_PORT" '
+    tolower($1) != "listen-address"
+    END { print "listen-address", listen }
+' /etc/privoxy/config > "$config"
+
+/usr/sbin/privoxy --user privoxy "$config"
+sleep 1
+pidof privoxy >/dev/null || fatal_error "Privoxy failed to start"

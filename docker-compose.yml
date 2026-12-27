@@ -1,15 +1,15 @@
-version: '2'
 services:
  transmission:
-  image: haugene/transmission-openvpn
+  build: .
+  image: local/transmission:test
   cap_add:
     - NET_ADMIN
   devices:
     - /dev/net/tun
   restart: always
   ports:
-    - "9091:9091"
-    # - "8888:8888" # proxy support
+    - "127.0.0.1:9091:9091"
+    # - "127.0.0.1:8118:8118" # proxy support
   volumes:
     - /your/storage/path/:/data # where transmission will store the data
     - /your/config/path/:/config # where transmission-home is stored

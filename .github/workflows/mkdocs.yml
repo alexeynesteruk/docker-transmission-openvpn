@@ -1,0 +1,23 @@
+name: Documentation
+on:
+  push:
+    branches: [master]
+    paths: ['docs/**', 'mkdocs.yml', '.github/workflows/mkdocs.yml']
+  pull_request:
+    paths: ['docs/**', 'mkdocs.yml', '.github/workflows/mkdocs.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: pip install 'mkdocs<2' mkdocs-material
+      - run: mkdocs build --strict
