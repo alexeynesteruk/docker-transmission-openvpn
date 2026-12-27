@@ -1,43 +1,40 @@
 # RSS plugin
 
-Build the sidecar with `docker build -t local/rss:test plugins/rss` from the repository root. It runs outside the Transmission firewall. Its feed requests use the sidecar’s own network.
+The optional [transmission-rss](https://github.com/nning/transmission-rss) sidecar reads a feed and submits matching items to Transmission over RPC. It runs outside the VPN firewall. Its feed requests use the sidecar's own network.
 
-The Transmission RSS plugin can optionally be run as a separate container. It allows downloading torrents based on an RSS URL, see [Plugin page](https://github.com/nning/transmission-rss).
+## Configure the sidecar
 
-```
-$ docker run -d \
-      -e "RSS_URL=<URL>" \
-      --link <transmission-container>:transmission \
-      --name "transmission-rss" \
-      local/rss:test
-```
-The plugin generates a private configuration in `/run` at startup. Set `RSS_REGEXP` to filter entries and `TRANSMISSION_DOWNLOAD_DIR` to choose a directory. For RPC authentication, set `TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true`, `TRANSMISSION_RPC_USERNAME` and `TRANSMISSION_RPC_PASSWORD` on the RSS container.
+Add this service under `services` alongside `transmission` in the [private Compose file](run-container.md#configure-compose). The two containers must share a Docker network.
 
-Mount `/etc/transmission-rss.conf` for a custom configuration. A mounted file takes precedence over environment settings. Avoid debug logging because it includes login details and feed URLs.
-
-```
-$ docker run -d \
-      -v <transmission-rss.conf>:/etc/transmission-rss.conf \
-      --link <transmission-container>:transmission \
-      --name "transmission-rss" \
-      local/rss:test
+```yaml
+services:
+  rss:
+    build: ./plugins/rss
+    image: local/rss:test
+    depends_on:
+      transmission:
+        condition: service_healthy
+    volumes:
+      - /path/to/private/transmission-rss.conf:/etc/transmission-rss.conf:ro
 ```
 
-transmission-rss.conf example
+Create the private configuration file on the host before starting the service. Keep it outside the repository, restrict its permissions and replace each placeholder. Use the same RPC username and password as Transmission. The download path is a path inside the Transmission container.
 
-```
+```yaml
 feeds:
-  - url: <placeholder>
-    download_path: <placeholder>
-    regexp: <placeholder>
-    
+  - url: "https://example.invalid/feed"
+    download_path: /data/completed
 server:
   host: transmission
   port: 9091
   rpc_path: /transmission/rpc
-
 login:
-  username: <username>
-  password: <password>
-
+  username: "replace-with-rpc-username"
+  password: "replace-with-rpc-password"
 ```
+
+If you changed the RPC port or path, update the sidecar to match. With the project and Compose file selected, run `docker compose up -d --build rss`. Avoid debug logging because it can reveal credentials and signed feed URLs.
+
+## Environment settings
+
+A mounted `/etc/transmission-rss.conf` takes precedence over environment settings. Without it the plugin generates a private file in `/run` from `RSS_URL`, optional `RSS_REGEXP` and `TRANSMISSION_DOWNLOAD_DIR`. The generated configuration contacts `transmission:9091` at `/transmission/rpc`. For authenticated RPC, set `TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true`, `TRANSMISSION_RPC_USERNAME` and `TRANSMISSION_RPC_PASSWORD` on the RSS service. Environment variables can be visible through Docker inspection.

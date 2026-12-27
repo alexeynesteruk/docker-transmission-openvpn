@@ -18,5 +18,6 @@ A responsive web UI can coexist with a disconnected VPN. The firewall immediatel
 
 - [Configuration and defaults](config-options.md)
 - [Container startup and shutdown](building-blocks.md)
+- [Fork maintenance and verification](maintenance.md)
 - [Common questions](faq.md) and [operations](tips-tricks.md)
 - [Privoxy](web-proxy.md) and the separate [RSS plugin](rss-plugin.md)

@@ -4,12 +4,8 @@
   No updates and such will be accepted here
 -->
 <!--
-  You are amazing! Thanks for contributing to our project!
-  Please, DO NOT DELETE ANY TEXT from this template! (unless instructed).
-  Also, please create PRs to DEV branch, !!NOT!! MASTER branch. 
-  If necessary, when we review or such, 
-  make a comment if you feel this needs to go to master directly, 
-  otherwise, we will merge to master when necessary.
+  For changes to this fork, target alexeynesteruk/docker-transmission-openvpn:master.
+  Keep private VPN profiles, credentials, signed URLs and unredacted logs out of the PR.
 -->
 ## Breaking change
 <!--
@@ -47,6 +43,7 @@
 - [ ] Bugfix (non-breaking change which fixes an issue)
 - [ ] New feature (which adds functionality to this container)
 - [ ] Breaking change (fix/feature causing existing functionality to break)
+- [ ] Documentation update
 
 
 ## Additional information
@@ -68,7 +65,8 @@
 -->
 
 - [ ] The code change is tested and works locally.
-- [ ] There is no commented out code in this PR.
+- [ ] For networking changes, both isolated VPN outage tests passed.
+- [ ] For documentation changes, `mkdocs build --strict` passed.
 
 If user exposed functionality or configuration variables are added/changed:
 

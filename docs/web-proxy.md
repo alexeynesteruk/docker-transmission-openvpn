@@ -1,17 +1,26 @@
-### Web proxy configuration options
+# Privoxy web proxy
 
-This container also contains a web-proxy server to allow you to tunnel your web-browser traffic through the same OpenVPN tunnel.
-When enabled, Privoxy follows the same [VPN kill switch](config-options.md#vpn-kill-switch) as Transmission. It can reach only destinations and DNS servers routed through the VPN.
-The proxy used is [Privoxy](https://www.privoxy.org/) and is highly configurable using the built in web interface avaialble on [config.privoxy.org](http://config.privoxy.org) (available once your browser is correctly configured to use the localhost:8118 HTTP Proxy).
-This is useful if you are using a private tracker that needs to see you login from the same IP address you are torrenting from.
-The default listening port is 8118. Note that only ports above 1024 can be specified as all ports below 1024 are privileged
-and would otherwise require root permissions to run.
-Remember to add a port binding for your selected (or default) port when starting the container.
+Privoxy is optional and disabled by default. When enabled it runs inside the VPN container. The [kill switch](config-options.md#vpn-kill-switch) restricts its outgoing connections and DNS requests to the tunnel.
 
-| Variable           | Function                | Example                 |
-| ------------------ | ----------------------- | ----------------------- |
-| `WEBPROXY_ENABLED` | Enables the web proxy   | `WEBPROXY_ENABLED=true` |
-| `WEBPROXY_PORT`    | Sets the listening port | `WEBPROXY_PORT=8118`    |
-| `WEBPROXY_BIND_ADDRESS` | IPv4 address to listen on. Defaults to the address on eth0. | `WEBPROXY_BIND_ADDRESS=192.168.1.2` |
+## Enable the proxy for local clients
 
-Use `0.0.0.0` only when you want the proxy listening on all IPv4 interfaces. Privoxy has no built-in client authentication here. Restrict access to trusted clients.
+Merge these settings into the existing `transmission` service in your [private Compose file](run-container.md#configure-compose). Keep its other environment settings and published ports.
+
+```yaml
+environment:
+  WEBPROXY_ENABLED: "true"
+  WEBPROXY_PORT: "8118"
+ports:
+  - "127.0.0.1:9091:9091"
+  - "127.0.0.1:8118:8118"
+```
+
+Recreate the service and check its health. Configure the client on the Docker host to use `127.0.0.1` on port `8118` as its HTTP proxy. Privoxy has no built-in client authentication in this image. Keep port publishing limited to trusted clients.
+
+| Variable | Behavior |
+| --- | --- |
+| `WEBPROXY_ENABLED` | Set to `true` to start Privoxy after Transmission. |
+| `WEBPROXY_PORT` | Defaults to `8118`. Choose a port from 1024 through 65535 and update the container side of the port mapping. |
+| `WEBPROXY_BIND_ADDRESS` | Defaults to the IPv4 address of `eth0` inside the container. `0.0.0.0` listens on every IPv4 interface in the container. |
+
+The bind address controls where Privoxy listens inside the container. The left side of the Docker port mapping controls where the host accepts connections. The main health check also requires the Privoxy process when enabled.

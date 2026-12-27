@@ -1,4 +1,7 @@
-# OpenVPN and Transmission with WebUI
+# Transmission with OpenVPN
+
+[![Image checks](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/docker-image-builds.yml/badge.svg?branch=master)](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/docker-image-builds.yml)
+[![Documentation](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/mkdocs.yml/badge.svg?branch=master)](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/mkdocs.yml)
 
 Transmission starts after OpenVPN connects. A mandatory kernel firewall limits
 outbound traffic from Transmission and the optional Privoxy proxy to the VPN.
@@ -14,6 +17,18 @@ before upgrading. Rebuild and recreate the container to apply the changes.
 ## Get started
 
 Follow the [installation and upgrade guide](docs/run-container.md) for a complete Compose example with private credentials. After startup, use the [verification guide](docs/vpn-networking.md) to check the firewall and open the local UI. If startup fails, see [troubleshooting](docs/debug.md).
+
+## What changed in this fork
+
+The [v5.5.2 upstream merge](https://github.com/alexeynesteruk/docker-transmission-openvpn/commit/c7f211400f67352e777f20a58188b06052d60ead) brings the parent’s `master` history through `1bf10174f` into this fork. The local build uses Transmission 4.1.5 on Ubuntu 26.04 and keeps the VPN firewall and watchdog.
+
+| If you need to… | Start here |
+| --- | --- |
+| Check whether GitHub has all parent commits | [Compare the fork with upstream](docs/maintenance.md#compare-the-fork-with-upstream) |
+| Confirm which build is running | [Verify the deployed revision](docs/run-container.md#verify-the-deployed-revision) |
+| Check what happens during a VPN outage | [Run isolated outage tests](docs/vpn-networking.md#verify-the-running-service) |
+| Configure Transmissionic, logs or file limits | [Configuration options](docs/config-options.md#alternative-web-uis) |
+| Start after a provider repository outage | [Offline profiles](docs/supported-providers.md#offline-restarts) |
 
 **CyberGhost users** must revoke any key distributed with older revisions of this fork and [mount a fresh profile](docs/provider-specific.md#cyberghost). Removing the profile from the current checkout leaves earlier commits accessible.
 
@@ -36,7 +51,7 @@ bash tests/smoke.sh local/transmission:test pull
 bash tests/sidecars.sh
 ```
 
-The unit tests need Python 3.9 or newer, Bash 4 or newer, jq and unzip. The Docker tests use temporary certificates and an isolated, dual-stack network with no internet access. They compare VPN and direct TCP/UDP routes, test an existing UDP session during route loss, and check DNS isolation, authenticated RPC, tunnel recovery, watchdog restart and shutdown.
+The unit tests need Python 3.9 or newer, Bash 4 or newer, Git, jq and unzip. The Docker tests use temporary certificates and an isolated, dual-stack network with no internet access. They compare VPN and direct TCP/UDP routes, test an existing UDP session during route loss, and check DNS isolation, authenticated RPC, tunnel recovery, watchdog restart and shutdown.
 
 On macOS the system Bash is too old for the complete test suite. You can run it inside the built image.
 

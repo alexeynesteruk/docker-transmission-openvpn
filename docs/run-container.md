@@ -14,7 +14,7 @@ chmod 600 /path/to/private/openvpn_creds /path/to/private/rpc_creds
 
 ## Configure Compose
 
-The repository includes a sample `docker-compose.yml`. Adapt it locally or save the following as `compose.local.yaml` and replace the four host paths. This example uses [PIA](provider-specific.md#private-internet-access). Change the provider and profile to match your account.
+Save the following as `compose.local.yaml` in the repository root and replace the four host paths. Git and the Docker build exclude this filename. The tracked `docker-compose.yml` is a separate example with placeholder credentials. Keep real credentials in private files. This guide uses [PIA](provider-specific.md#private-internet-access). Change the provider and profile to match your account.
 
 ```yaml
 services:
@@ -56,16 +56,27 @@ secrets:
 
 ## Build and verify
 
-Use the same Compose filename and project for each command. The following commands assume `compose.local.yaml`.
+Use the same Compose filename and project for each command. The following commands assume `compose.local.yaml` and a clean checkout. Check `git status` first. A revision label records the commit, so uncommitted changes would make it harder to reproduce the image.
 
 ```sh
-docker compose -f compose.local.yaml config --quiet
-docker compose -f compose.local.yaml build --pull transmission
-docker compose -f compose.local.yaml up -d --force-recreate transmission
-docker compose -f compose.local.yaml ps
-docker compose -f compose.local.yaml exec transmission /etc/scripts/healthcheck.sh
+git status --short --branch
+export COMPOSE_FILE=compose.local.yaml
+docker compose config --quiet
+docker compose build --pull --build-arg REVISION="$(git rev-parse HEAD)" transmission
+docker compose up -d --no-build --force-recreate --wait --wait-timeout 180 transmission
+docker compose ps
+docker compose exec transmission /etc/scripts/healthcheck.sh
 ```
 
 After the VPN connects, expect `VPN and Transmission are healthy`. Open [the local web UI](http://127.0.0.1:9091/transmission/web/) and verify the download paths. If the service restarts repeatedly, inspect the [startup logs](debug.md) before retrying.
 
-For commands in the rest of the guide, set `COMPOSE_FILE=compose.local.yaml` in your shell with `export COMPOSE_FILE=compose.local.yaml` if you used that filename. The default sample needs no override.
+## Verify the deployed revision
+
+Run both commands from the same checkout and shell. In a new shell, set `export COMPOSE_FILE=compose.local.yaml` again if you used the private example.
+
+```sh
+git rev-parse HEAD
+docker compose exec -T transmission printenv REVISION
+```
+
+The hashes should match if the service was just built from this checkout. An empty value means the image has no recorded revision. If the values differ, check the Compose project, the image tag and when the container was recreated. The revision identifies the source used for the build. Use the [network checks](vpn-networking.md#verify-the-running-service) to verify the VPN separately.

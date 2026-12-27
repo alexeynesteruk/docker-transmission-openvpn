@@ -19,6 +19,7 @@ nav:
   - Frequently asked questions: faq.md
   - How the image works: building-blocks.md
   - Operations: tips-tricks.md
+  - Fork maintenance: maintenance.md
   - RSS plugin: rss-plugin.md
   - Web proxy: web-proxy.md
   - Historical v3 release notes: v3.md

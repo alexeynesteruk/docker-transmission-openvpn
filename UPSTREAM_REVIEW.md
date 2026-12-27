@@ -1,12 +1,14 @@
 # Fork and upstream review
 
-Verified 27 December 2026 at 05:43 UTC using Git over SSH and GitHub pull request metadata.
+Branch and pull request inventory taken on 27 December 2026. The merge and test results below were verified afterward.
 
 ## Synchronization status
 
 The fork merged all 215 commits from [upstream master at v5.5.2](https://github.com/haugene/docker-transmission-openvpn/tree/1bf10174f81914e4d26687cdaf4af99cdb75746c). The merge keeps the fork's VPN firewall, restricted service accounts, watchdog, tests and local build instructions. The two later [dev changes](https://github.com/haugene/docker-transmission-openvpn/compare/v5.5.2...dev) for OpenVPN DNS compatibility and Transmission 4.1.5 are implemented locally. The separate `dev` branch has not been merged.
 
-To check the current difference, run `git fetch upstream` and `git rev-list --left-right --count HEAD...upstream/master`. The first number counts commits unique to the fork, including the merge itself. A zero in the second column means the fork contains every commit on the parent's `master` at the time of the fetch.
+At [merge commit `c7f211400`](https://github.com/alexeynesteruk/docker-transmission-openvpn/commit/c7f211400f67352e777f20a58188b06052d60ead), GitHub reported **4 ahead, 0 behind** the parent. Later fork commits increase the first count. Use the [maintenance guide](docs/maintenance.md#compare-the-fork-with-upstream) to check the published branches today.
+
+The [image verification run](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/runs/52067520637) passed 59 regression tests, both OpenVPN outage scenarios and the proxy and RSS checks. The [documentation build](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/runs/52067520597) passed as well. These checks used test profiles. They did not deploy a container or verify a live VPN account.
 
 **Revoke the exposed CyberGhost client key** with the provider and [mount a fresh profile](docs/provider-specific.md#cyberghost). Deleting the profile from the working tree and excluding it from Docker builds leaves the key in the published Git history. This review did not revoke credentials or rewrite history.
 
@@ -24,7 +26,7 @@ The original common ancestor was `51e5f1bcb` from 3 December 2022. The fork adde
 - **Stable release.** Keep the updated IPVanish endpoint and download checks (#3026, #3035), local PIA ZIP support (#2949), external OVPN configuration (#3034), corrected Flood download (#2997), restored Transmission Web Control (#3011) and file descriptor adjustment for the daemon (#3029).
 - **[Dev #3007](https://github.com/haugene/docker-transmission-openvpn/pull/3007), `8ce9e4e3e`.** Remove incompatible `update-resolv-conf` hooks. The fork also disables OpenVPN 2.7's separate DNS helper and preserves the peer DNS switches.
 - **[Dev #3053](https://github.com/haugene/docker-transmission-openvpn/pull/3053), `c5c205e1e`.** Use `haugene/transmission-base:4.1.5-ubuntu26.04`. The release used Transmission 4.1.3.
-- **Upstream options.** The merge adds Transmissionic (#2589), numeric `CONFIG_MOD_VERBOSITY` and `TRANSMISSION_LOG_LEVEL` (#2564), and the `OPEN_FILES_LIMIT` override (#3029). The daemon keeps its restricted account and capabilities.
+- **Upstream options.** The merge adds Transmissionic (#2589), numeric `CONFIG_MOD_VERBOSITY` and `TRANSMISSION_LOG_LEVEL` (#2564), and the `OPEN_FILES_LIMIT` override (#3029). The daemon runs as a non-root user with no Linux capabilities.
 - **Offline profiles.** For `github_clone`, the fallback from #3010 uses a clean snapshot scoped to the repository, requested revision and provider. The default ZIP mode continues to require a fresh download.
 - **Fork-specific choices.** The merge keeps the mandatory nftables policy, the newer base image, private volume layout, DNS and RPC protections, automated regression tests and documentation validation. The documentation workflow does not create a deployment branch.
 

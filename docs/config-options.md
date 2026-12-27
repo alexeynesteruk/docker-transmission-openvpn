@@ -93,19 +93,9 @@ Transmission runs as UID and GID 911 by default, with no Linux capabilities. UID
 
 ## Transmission configuration options
 
-In previous versions of this container the settings were not persistent but was generated from environment variables on container startup.
-This had the benefit of being very explicit and reproducable but you had to provide Transmission config as environment variables if you
-wanted them to stay that way between container restarts. This felt cumbersome to many.
+The default settings file is `/config/transmission-home/settings.json`. Keep `/config` mounted to preserve UI changes. The image uses a legacy `/data/transmission-home/settings.json` when the default home has no settings file and the legacy file exists. Stop the service and back up both volumes before [migrating](run-container.md#upgrade-an-existing-installation).
 
-As of version 4.2 this is no longer true. Settings are now persisted in the `/config/transmission-home` folder in the container and as
-long as you mount `/config` you should be able to configure Transmission using the UI as you normally would.
-If you are using the container from earlier versions and have not changed the location of transmission-home to /config, you will see a warning message that the default has changed.
-You can manually move the folder to your /config volume directory after stopping the container and adding the /config mount to your container setup (compose/run etc).
-
-You may still override Transmission options by setting environment variables if that's your thing.
-The variables are named after the transmission config they target but are prefixed with `TRANSMISSION_`, capitalized, and `-` is converted to `_`.
-
-For example:
+Startup applies environment overrides to the saved settings. For example, to manage a speed limit in the UI, remove the corresponding environment override and recreate the container. An override name starts with `TRANSMISSION_`, uses uppercase letters and replaces hyphens with underscores.
 
 | Transmission variable name   | Environment variable name                 |
 |------------------------------|-------------------------------------------|
@@ -120,7 +110,7 @@ Startup logs list the overridden setting names and omit their values. Directory 
 
 For boolean Transmission settings use true/false, yes/no, on/off or 1/0. A leading zero makes `TRANSMISSION_UMASK` octal. For example, `022` and decimal `18` are equivalent.
 
-PS: `TRANSMISSION_BIND_ADDRESS_IPV4` will automatically be overridden to the IP assigned to your OpenVPN tunnel interface.
+The startup hook sets `TRANSMISSION_BIND_ADDRESS_IPV4` to the address assigned to the active OpenVPN interface.
 The IPv6 peer bind address uses the VPN IPv6 address when available and loopback otherwise. For an IPv4-only VPN, disable IPv6 on the container network if other services could use a separate IPv6 route.
 
 ## Dropping the default route (advanced)
@@ -147,11 +137,7 @@ Higher logging levels can include private network and transfer details. Redact l
 
 ## Custom scripts
 
-If you ever need to run custom code before or after Transmission is executed or stopped, you can use the custom scripts feature.
-Custom scripts are located in the /scripts directory which is empty by default.
-To enable this feature, you'll need to mount the /scripts directory.
-
-Once /scripts is mounted you'll need to write your custom code in the following bash shell scripts:
+Mount a directory of trusted executable scripts at `/scripts:ro`. Use the filenames below with a `#!/bin/bash` shebang and set the execute bit on the host. These hooks run with elevated privileges and are outside the daemon's firewall policy.
 
 | Script                              | Function                                                     |
 | ----------------------------------- | ------------------------------------------------------------ |
@@ -163,12 +149,6 @@ Once /scripts is mounted you'll need to write your custom code in the following 
 | /scripts/transmission-pre-stop.sh   | This shell script will be executed before transmission stop  |
 | /scripts/transmission-post-stop.sh  | This shell script will be executed after transmission stop   |
 
-Don't forget to include the #!/bin/bash shebang and to make the scripts executable using chmod a+x
-
 ## Debugging
 
-By default, commands are not echoed to stdout before being processed. Set `DEBUG=true` to trace startup steps. Credential handling disables tracing. Check logs for sensitive information before sharing them.
-
-| Variable                              | Function |Example|
-| ----------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------ |
-|DEBUG|Trace startup commands.|DEBUG=true|
+Set `DEBUG=true` temporarily to trace startup commands. Credential handling disables tracing for sensitive steps, but other commands can still reveal private information. Redact logs before sharing them and turn tracing off after diagnosis.
