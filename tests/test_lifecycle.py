@@ -39,12 +39,15 @@ class LifecycleTests(unittest.TestCase):
 else
     echo "2: tun1 inet 10.9.0.5 peer 10.9.0.1/32 scope global"
 fi''')
+        self.policy = self.root / 'active-policy'
+        self.policy.write_text('''{"nftables":[
+            {"chain":{"name":"output","hook":"output"}},
+            {"rule":{"chain":"output","expr":[{"match":{"op":"==","left":{"meta":{"key":"skuid"}},"right":911}},{"jump":{"target":"vpn_only"}}]}},
+            {"rule":{"chain":"vpn_only","expr":[{"match":{"op":"==","left":{"meta":{"key":"oif"}},"right":"tun1"}},{"return":null}]}},
+            {"rule":{"chain":"vpn_only","expr":[{"counter":{"packets":1,"bytes":32}},{"drop":null}]}}
+        ]}''')
         self.stub('nft', '''if [[ $1 == -j ]]; then
-    echo '{"nftables":[
-        {"rule":{"chain":"output","expr":[{"match":{"left":{"meta":{"key":"skuid"}},"right":911}},{"jump":{"target":"vpn_only"}}]}},
-        {"rule":{"chain":"vpn_only","expr":[{"match":{"left":{"meta":{"key":"oif"}},"right":"tun1"}},{"return":null}]}},
-        {"rule":{"chain":"vpn_only","expr":[{"drop":null}]}}
-    ]}'
+    cat active-policy
 else
     cat > rules
     echo nft >> calls
@@ -175,6 +178,43 @@ fi''')
         self.stub('ps', 'echo 911')
         self.stub('setpriv', 'exit 2')
         self.assertIn('DNS resolution failed', self.run_hook('scripts/healthcheck.sh', ok=False).stderr)
+
+    def test_healthcheck_requires_hooked_firewall_and_unconditional_drop(self):
+        self.state.write_text('tun1 10.9.0.5 disabled\n')
+        self.stub('pidof', 'echo 123')
+        self.stub('ps', 'echo 911')
+        self.stub('ping', 'echo ping >> calls')
+        policy = self.policy.read_text()
+        for original, changed in [('"hook":"output"', '"hook":"input"'), ('"op":"=="', '"op":"!="'),
+                                  ('"return":null', '"drop":null'), ('"counter"', '"match"')]:
+            with self.subTest(changed=changed):
+                self.policy.write_text(policy.replace(original, changed, 1))
+                result = self.run_hook('scripts/healthcheck.sh', ok=False, HEALTH_CHECK_HOST='192.0.2.1')
+                self.assertIn('firewall is missing', result.stderr)
+        self.assertEqual(self.calls.read_text(), '')
+
+    def test_healthcheck_requires_restricted_listening_proxy(self):
+        self.state.write_text('tun1 10.9.0.5 disabled\n')
+        self.stub('pidof', 'if [[ $1 == privoxy ]]; then echo 456; else echo 123; fi')
+        self.stub('ps', 'if [[ $4 == 456 ]]; then echo "$PROXY_UID"; else echo 911; fi')
+        self.stub('id', 'if [[ $2 == privoxy ]]; then echo 812; else echo 911; fi')
+        self.stub('ping', 'echo ping >> calls')
+        self.stub('ss', '[[ "$*" == *":8118" ]] && echo LISTEN')
+        opts = dict(WEBPROXY_ENABLED='true', WEBPROXY_PORT='8118', HEALTH_CHECK_HOST='192.0.2.1')
+        result = self.run_hook('scripts/healthcheck.sh', ok=False, PROXY_UID='0', **opts)
+        self.assertIn('Unexpected Privoxy user', result.stderr)
+        result = self.run_hook('scripts/healthcheck.sh', ok=False, PROXY_UID='812', **opts)
+        self.assertIn('firewall is missing', result.stderr)
+        policy = json.loads(self.policy.read_text())
+        policy['nftables'].append({'rule': {'chain': 'output', 'expr': [
+            {'match': {'op': '==', 'left': {'meta': {'key': 'skuid'}}, 'right': 812}},
+            {'jump': {'target': 'vpn_only'}}]}})
+        self.policy.write_text(json.dumps(policy))
+        self.run_hook('scripts/healthcheck.sh', PROXY_UID='812', **opts)
+        opts['WEBPROXY_PORT'] = '8119'
+        result = self.run_hook('scripts/healthcheck.sh', ok=False, PROXY_UID='812', **opts)
+        self.assertIn('Privoxy is not listening', result.stderr)
+        self.assertEqual(self.calls.read_text(), 'ping\n')
 
     def test_disabled_permission_management_leaves_existing_data_alone(self):
         existing = self.root / 'completed files'

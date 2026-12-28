@@ -101,6 +101,21 @@ exit "${CURL_STATUS:-0}"
         self.assertFalse(self.default.is_symlink())
         self.assertEqual(self.default.read_text(), PROFILE)
 
+    def test_private_copy_resolves_client_credentials_in_original_directory(self):
+        # Read-only mounts are copied to /run/openvpn before modification.
+        active = self.root / "active.ovpn"
+        keys = self.home / "keys"
+        keys.mkdir()
+        for option, filename in (("cert", "client.crt"), ("key", "client key.pem"), ("extra-certs", "chain.pem"),
+                                 ("pkcs12", "bundle.p12"), ("tls-crypt-v2", "client.key")):
+            with self.subTest(option=option):
+                credential = keys / filename
+                credential.touch()
+                active.write_text(f'client\n{option} "keys/{filename}"\n')
+                subprocess.run([sys.executable, VPN / "modifyConfig.py", active,
+                                "--directory", self.home], capture_output=True, check=True)
+                self.assertIn(f'{option} "{credential}"\n', active.read_text())
+
     def test_invalid_archive_or_member_cannot_replace_scripts_or_profiles(self):
         script = self.home / "configure-openvpn.sh"
         script.write_text("original")

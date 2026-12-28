@@ -66,6 +66,8 @@ If your provider generates private client certificates, use a [local profile](#l
 
 ## Offline restarts
 
+Automatic selection uses the three bundled integrations, mounted profiles for `CUSTOM` and `CYBERGHOST`, and the external repository for other providers. To run your own trusted executable `configure-openvpn.sh` in the provider directory, explicitly set `VPN_CONFIG_SOURCE=internal`. Use `VPN_CONFIG_SOURCE=custom` to load mounted profiles without a setup script.
+
 External profiles default to `VPN_CONFIG_SOURCE_TYPE=github_zip`, which downloads a fresh archive on startup. Set `VPN_CONFIG_SOURCE_TYPE=github_clone` for Git fetches and an offline fallback. A successful fetch saves a clean provider snapshot inside the container. If a later fetch fails, the same container can reuse a snapshot only for the same `GITHUB_CONFIG_SOURCE_REPO`, `GITHUB_CONFIG_SOURCE_REVISION` and provider. A warning appears in the log. A branch snapshot may be stale.
 
 A new container has no snapshot and must fetch successfully. Mount a [local profile](#local-profiles) if you need to start independently of GitHub after container recreation.
@@ -82,6 +84,6 @@ volumes:
   - /path/to/private/vpn:/etc/openvpn/custom:ro
 ```
 
-The profile in this example is `my-region.ovpn`. Include any referenced certificate and key files in the mounted directory. When a profile is mounted read-only, startup modifies a temporary copy. Only use trusted profiles and setup scripts.
+The profile in this example is `my-region.ovpn`. Include any referenced certificate and key files in the mounted directory. When a profile is mounted read-only, startup modifies a temporary copy and resolves relative certificate, client key and PKCS#12 paths against the original profile directory. Only use trusted profiles and setup scripts.
 
 For a self-contained profile, mount a single file at `/etc/openvpn/custom/default.ovpn:ro` and omit `OPENVPN_CONFIG`. Keep `OPENVPN_PROVIDER=CUSTOM` and the VPN credentials. The container can load a new mounted profile without rebuilding the image.

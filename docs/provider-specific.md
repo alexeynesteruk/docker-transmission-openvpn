@@ -17,6 +17,10 @@ PIA downloads its OpenVPN bundle by default. To use a previously downloaded ZIP,
 
 The port updater uses the authenticated tunnel gateway and the PIA token API. Select a region with port forwarding and supply RPC credentials if you enable RPC authentication. Use `DISABLE_PORT_UPDATER=true` to disable automatic forwarding.
 
+After PIA confirms the binding, the updater sets the Transmission peer port and restores its UFW rule when UFW is enabled. It renews the binding every 15 minutes and requests a fresh reservation before expiry. On a transient connection failure, the updater retries the same binding after 5, 10, 20 and 40 seconds. A failed certificate check or a rejected binding stops the updater.
+
+If the log shows `PIA failed to bind the requested port`, check that the region supports forwarding and the tunnel is working. After correcting the cause, restart the service and look for `PIA reserved port`. A healthy VPN check alone does not confirm port forwarding.
+
 ## VyprVPN
 
 Profiles come from the external config repository. Set `OPENVPN_CONFIG` to a profile name such as `United Kingdom`. An omitted name selects a random profile if the provider has no default. Legacy names ending in `-128` or `-256` fall back to the matching unsuffixed profile.

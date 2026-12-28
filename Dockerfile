@@ -1,7 +1,7 @@
 FROM --platform=$BUILDPLATFORM alpine:3.25 AS transmission-uis
 
 # These are static assets. Build once on the host architecture, even for ARM.
-RUN apk add --no-cache curl ca-certificates unzip
+RUN apk upgrade --no-cache && apk add --no-cache curl ca-certificates unzip
 WORKDIR /opt/transmission-ui
 RUN set -eu; \
     fetch() { curl --fail --silent --show-error --location --retry 3 --proto '=https' -o "${2:-/tmp/ui.tar.gz}" "$1"; }; \
@@ -24,7 +24,7 @@ RUN set -eu; \
 FROM haugene/transmission-base:4.1.5-ubuntu26.04 AS runtime
 
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get -y upgrade \
+RUN apt-get update --error-on=any && apt-get -y --with-new-pkgs upgrade \
     && apt-get install -y --no-install-recommends \
        ca-certificates dumb-init openvpn privoxy python3 \
        tzdata dnsutils iputils-ping ufw iptables nftables iproute2 procps util-linux \

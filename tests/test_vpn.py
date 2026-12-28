@@ -230,9 +230,20 @@ exit "${CURL_STATUS:-0}"''')
     def test_mounted_setup_requires_explicit_selection(self):
         self.install("etc/openvpn/custom/configure-openvpn.sh", 'echo setup >> "$EVENTS"\n')
         self.invoke()
+        self.invoke(VPN_CONFIG_SOURCE="custmo", fail=True)
         self.assertNotIn("setup", self.events.read_text())
         self.invoke(VPN_CONFIG_SOURCE="internal")
         self.assertIn("setup", self.events.read_text())
+
+    def test_invalid_watchdog_configuration_stops_startup(self):
+        monitor = (PROJECT / "scripts/selfheal.sh").read_text()
+        self.install("etc/scripts/selfheal.sh", monitor.replace("#!/bin/bash", "#!" + BASH)
+                     .replace("/etc/openvpn/", f"{self.vpn}/"))
+        log = self.invoke(SELFHEAL="true", SELFHEAL_INTERVAL="0s", fail=True)
+        self.assertIn("Invalid SELFHEAL_INTERVAL", log)
+        self.assertFalse(self.events.exists())
+        self.invoke(SELFHEAL="False", SELFHEAL_INTERVAL="0s")
+        self.assertIn("--config", self.events.read_text())
 
     def test_missing_profile_or_invalid_input_aborts_before_openvpn(self):
         self.profile.unlink()
@@ -265,6 +276,21 @@ exit "${CURL_STATUS:-0}"''')
         self.events.unlink()
         self.invoke(GITHUB_CONFIG_SOURCE_REPO="someone/example")
         self.assertNotIn("setup", self.events.read_text())
+
+    def test_executable_external_setup_does_not_skip_refresh_on_restart(self):
+        archive = self.root / "bundle.zip"
+        self.env.update(OPENVPN_PROVIDER="example", DOWNLOAD=str(archive))
+        setup = zipfile.ZipInfo("main/openvpn/example/configure-openvpn.sh")
+        setup.external_attr = 0o100755 << 16
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("main/openvpn/example/default.ovpn", "client\n")
+            bundle.writestr(setup, 'echo setup >> "$EVENTS"\n')
+        self.invoke()
+        self.assertIn("setup", self.events.read_text())
+        self.assertTrue(os.access(self.vpn / "example/configure-openvpn.sh", os.X_OK))
+        self.events.unlink()
+        self.invoke(fail=True, CURL_STATUS="22")
+        self.assertFalse(self.events.exists())
 
     def test_clone_fallback_requires_same_provider_repository_and_revision(self):
         # Use real Git for the checkout and archive, with fetch confined to
@@ -345,6 +371,22 @@ exec "$GIT_BIN" "$@"''')
         self.invoke("tunnelDown.sh")
         self.assertEqual("nameserver 127.0.0.11\n", self.dns.read_text())
         self.assertTrue(self.events.read_text().endswith("transmission stop\nprivoxy stop\n"))
+
+    def test_route_up_leaves_unmanaged_status_comments_untouched(self):
+        for option in ({"MODIFY_CHOSEN_CONFIG": "false"}, {"CONFIG_MOD_FAILURE_SCRIPT": "0"}):
+            with self.subTest(option=option):
+                profile = "client\n; status unknown\n"
+                self.profile.write_text(profile)
+                self.invoke(**option)
+                before = self.profile.read_text()
+                if "MODIFY_CHOSEN_CONFIG" in option:
+                    self.assertEqual(before, profile)
+                else:
+                    # Simulate a post-config hook leaving a status line at EOF.
+                    before += "; status failure\n"
+                    self.profile.write_text(before)
+                self.invoke("tunnelUp.sh")
+                self.assertEqual(self.profile.read_text(), before)
 
     def test_dns_override_persists_and_ignores_partial_matches(self):
         self.invoke(OVERRIDE_DNS_1="10.1.0.2", NOT_OVERRIDE_DNS="ignored")

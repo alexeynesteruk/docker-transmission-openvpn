@@ -43,6 +43,8 @@ git diff --stat origin/master...upstream/master
 
 ## Verify an update
 
+For a full package refresh, use `docker build --pull --no-cache` for each [image build](https://github.com/alexeynesteruk/docker-transmission-openvpn#build-and-test-this-fork). With Compose, use `docker compose build --pull --no-cache`. This fetches the current base images and reruns the package upgrades and web interface downloads even when the Dockerfiles are unchanged.
+
 After resolving a merge, check that the firewall runs before the daemon starts, that local credentials remain excluded, and that provider and DNS changes keep the tunnel restrictions intact. Run the [isolated outage tests](vpn-networking.md#verify-the-running-service) before deploying network changes.
 
 After pushing, fetch `origin` again and repeat both comparisons. Check the latest commit in [GitHub Actions](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions). The image workflow exercises the regression tests, VPN lifecycle and sidecars. The documentation workflow checks the site and internal anchors without creating a publishing branch.

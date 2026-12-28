@@ -27,6 +27,7 @@ def coerce(value, default):
 
 def parse_umask(value, current):
     # Transmission stores either a decimal number or an octal string.
+    value = value.strip()
     mask = int(value, 8 if value.startswith('0') else 10)
     if not 0 <= mask <= 0o777:
         raise ValueError
@@ -44,18 +45,24 @@ def apply_overrides(settings, defaults):
     for setting, default in {**settings, **defaults}.items():
         if setting not in settings and setting.replace('-', '_') in settings:
             continue  # The existing underscore spelling is handled separately.
-        if setting.replace('_', '-') in ('download-dir', 'incomplete-dir', 'watch-dir'):
+        key = setting.replace('_', '-')
+        name = 'TRANSMISSION_' + key.upper().replace('-', '_')
+        value = os.environ.get(name)
+        if key in ('download-dir', 'incomplete-dir', 'watch-dir'):
             settings.setdefault(setting, default)
-        name = 'TRANSMISSION_' + setting.upper().replace('-', '_')
-        if name not in os.environ:
+            if not value:
+                continue  # userSetup.sh treats an empty directory override as unset.
+        if value is None:
             continue
-        value = os.environ[name]
         try:
             if setting == 'umask':
                 settings[setting] = parse_umask(value, settings.get(setting, default))
             else:
-                expected = defaults.get(setting.replace('_', '-'), default)
+                expected = defaults.get(key, default)
                 settings[setting] = coerce(value, expected)
+                # Reject unusable ports before replacing the saved settings.
+                if key == 'rpc-port' and not 1 <= settings[setting] <= 65535:
+                    raise ValueError
         except (ValueError, KeyError):
             sys.exit(f'Invalid value for {name}')
         # String settings can include credentials, tokens or private URLs.

@@ -41,7 +41,8 @@ get_reservation() {
     signature=$(jq -er '.signature | strings | select(length > 0)' <<< "$response")
     details=$(printf %s "$payload" | base64 -d)
     port=$(jq -er '.port | numbers | select(. >= 1 and . <= 65535 and . == floor)' <<< "$details")
-    expires=$(date -d "$(jq -er '.expires_at | strings | select(length > 0)' <<< "$details")" +%s)
+    expires=$(jq -er '.expires_at | strings | select(length > 0)' <<< "$details")
+    expires=$(date -d "$expires" +%s)
     if (( expires <= $(date +%s) )); then
         echo 'PIA issued an expired port reservation' >&2
         exit 1
@@ -49,12 +50,31 @@ get_reservation() {
 }
 
 bind_port() {
-    "${gateway_request[@]}" --data-urlencode payload@/dev/fd/3 --data-urlencode signature@/dev/fd/4 \
-        "https://$host:19999/bindPort" 3< <(printf %s "$payload") 4< <(printf %s "$signature") |
-        jq -e '.status == "OK"' >/dev/null || {
-        echo 'PIA failed to bind the requested port' >&2
-        exit 1
-    }
+    # curl's default retry list excludes TLS handshake EOFs. Replay the
+    # idempotent bind with fresh pipes, keeping the same signed reservation.
+    local response delay rc
+    for delay in 0 5 10 20 40; do
+        if (( delay )); then
+            echo "Retrying PIA port binding in ${delay}s" >&2
+            sleep "$delay"
+        fi
+        if response=$("${gateway_request[@]}" --retry 0 \
+                --data-urlencode payload@/dev/fd/3 --data-urlencode signature@/dev/fd/4 \
+                "https://$host:19999/bindPort" 3< <(printf %s "$payload") 4< <(printf %s "$signature")); then
+            if jq -e '.status == "OK"' <<< "$response" >/dev/null; then
+                return 0
+            fi
+            break
+        else
+            rc=$?
+            case $rc in
+                7|18|22|28|35|52|55|56|92) ;;
+                *) break ;;
+            esac
+        fi
+    done
+    echo 'PIA failed to bind the requested port' >&2
+    return 1
 }
 
 update_transmission() {
@@ -76,12 +96,16 @@ update_transmission() {
 
     for ((attempt = 1; attempt <= 12; attempt++)); do
         if old_port=$(TR_AUTH=$TR_AUTH "${remote[@]}" -j -si |
-                jq -er '.result.peer_port // .arguments["peer-port"] | numbers'); then
-            if [[ $old_port != "$port" ]]; then
-                if [[ $ENABLE_UFW == true ]]; then
+                jq -er '.result.peer_port? // .arguments["peer-port"] |
+                    numbers | select(. >= 1 and . <= 65535 and . == floor)'); then
+            if [[ $ENABLE_UFW =~ ^[Tt][Rr][Uu][Ee]$ ]]; then
+                if [[ $old_port != "$port" ]]; then
                     ufw deny "$old_port"
-                    ufw allow "$port"
                 fi
+                # A recreated container can retain the peer port but lose its UFW rules.
+                ufw allow "$port"
+            fi
+            if [[ $old_port != "$port" ]]; then
                 TR_AUTH=$TR_AUTH "${remote[@]}" -p "$port"
             fi
             return 0

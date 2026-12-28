@@ -51,13 +51,13 @@ bash tests/smoke.sh local/transmission:test pull
 bash tests/sidecars.sh
 ```
 
-The unit tests need Python 3.9 or newer, Bash 4 or newer, Git, jq and unzip. The Docker tests use temporary certificates and an isolated, dual-stack network with no internet access. They compare VPN and direct TCP/UDP routes, test an existing UDP session during route loss, and check DNS isolation, authenticated RPC, tunnel recovery, watchdog restart and shutdown.
+The unit tests need Python 3.9 or newer, Bash 4 or newer, Git, jq and unzip. The Docker tests use temporary certificates and an isolated, dual-stack network with no internet access. They compare VPN and direct TCP/UDP routes, test an existing UDP session during route loss, and check DNS isolation, authenticated RPC, tunnel recovery, watchdog restart and shutdown. The sidecar tests validate Nginx configuration and submit a matching RSS item to a local test RPC endpoint.
 
 On macOS the system Bash is too old for the complete test suite. You can run it inside the built image.
 
 ```sh
-COPYFILE_DISABLE=1 tar --no-xattrs --exclude='*.ovpn' --exclude='*.key' --exclude='__pycache__' \
-  -cf - openvpn transmission scripts privoxy tests | \
+git ls-files -z openvpn transmission scripts privoxy tests | \
+  COPYFILE_DISABLE=1 tar --no-xattrs -cf - --null -T - | \
   docker run --rm -i --network none -u 911 local/transmission:test \
   bash -ec 'cd /tmp && tar xf - && python3 -m unittest discover -s tests -v'
 ```
@@ -69,7 +69,7 @@ Image publishing from a fork requires the `DOCKERHUB_NAMESPACE` repository varia
 Run these commands in a Python virtual environment from the repository root.
 
 ```sh
-python3 -m pip install 'mkdocs<2' mkdocs-material
+python3 -m pip install --upgrade 'mkdocs<2' mkdocs-material
 mkdocs build --strict
 mkdocs serve
 ```

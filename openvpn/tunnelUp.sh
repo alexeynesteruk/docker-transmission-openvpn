@@ -65,4 +65,7 @@ fi
 if [[ -x /opt/privoxy/start.sh ]]; then
   /opt/privoxy/start.sh
 fi
-python3 /etc/openvpn/modifyConfig.py --success "$CONFIG"
+# An unmanaged profile can contain a stale status comment from an earlier run.
+if [[ ${MODIFY_CHOSEN_CONFIG,,} == true && ${CONFIG_MOD_FAILURE_SCRIPT-1} == 1 ]]; then
+  python3 /etc/openvpn/modifyConfig.py --success "$CONFIG"
+fi

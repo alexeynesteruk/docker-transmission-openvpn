@@ -29,6 +29,9 @@ if ! timeout_ms=$(duration_ms "$SELFHEAL_TIMEOUT") || (( timeout_ms <= 0 )); the
 fi
 start_ms=$(duration_ms "$SELFHEAL_START_PERIOD") || fatal_error "Invalid SELFHEAL_START_PERIOD"
 [[ "$SELFHEAL_RETRIES" =~ ^[1-9][0-9]*$ ]] || fatal_error "Invalid SELFHEAL_RETRIES"
+if [[ ${1:-} == --check-config ]]; then
+    exit 0
+fi
 
 interval=$(seconds "$interval_ms")
 timeout_seconds=$(seconds "$timeout_ms")

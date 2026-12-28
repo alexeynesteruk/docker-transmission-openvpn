@@ -4,6 +4,10 @@
 **/*.py[cod]
 **/*.ovpn
 **/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.pkcs12
 **/.env
 config
 data

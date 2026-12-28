@@ -88,8 +88,8 @@ def modify(profile, directory):
                 continue
         if option == "auth-user-pass" and enabled("USERPASS") and args != "[inline]":
             line = "auth-user-pass /config/openvpn-credentials.txt"
-        elif ((option in ("ca", "crl-verify") and enabled("CA_CERTS")) or
-              (option in ("tls-crypt", "tls-auth") and enabled("TLS_CERTS"))):
+        elif ((option in ("ca", "crl-verify", "cert", "key", "pkcs12", "extra-certs") and enabled("CA_CERTS")) or
+              (option in ("tls-crypt", "tls-crypt-v2", "tls-auth") and enabled("TLS_CERTS"))):
             line = rebase_path(option, args, directory)
         lines.append(line)
 

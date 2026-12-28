@@ -1,7 +1,9 @@
-FROM ruby:3.4-alpine
+FROM ruby:4.1-alpine
 
 RUN apk upgrade --no-cache \
-    && apk add --no-cache --virtual .build-deps build-base \
+    && apk add --no-cache libffi \
+    && apk add --no-cache --virtual .build-deps build-base libffi-dev yaml-dev \
+    && gem update --no-document \
     && gem install --no-document transmission-rss --version 1.2.3 \
     && apk del .build-deps
 

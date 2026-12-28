@@ -37,4 +37,8 @@ If you changed the RPC port or path, update the sidecar to match. With the proje
 
 ## Environment settings
 
-A mounted `/etc/transmission-rss.conf` takes precedence over environment settings. Without it the plugin generates a private file in `/run` from `RSS_URL`, optional `RSS_REGEXP` and `TRANSMISSION_DOWNLOAD_DIR`. The generated configuration contacts `transmission:9091` at `/transmission/rpc`. For authenticated RPC, set `TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true`, `TRANSMISSION_RPC_USERNAME` and `TRANSMISSION_RPC_PASSWORD` on the RSS service. Environment variables can be visible through Docker inspection.
+A mounted `/etc/transmission-rss.conf` takes precedence over environment settings. Without it the plugin generates a private file in `/run` from `RSS_URL`, optional `RSS_REGEXP` and `TRANSMISSION_DOWNLOAD_DIR`.
+
+The generated configuration contacts `transmission:9091` at `/transmission/rpc`. If the daemon uses a different port or base path, set the same `TRANSMISSION_RPC_PORT` and `TRANSMISSION_RPC_URL` on the RSS service. For example, `TRANSMISSION_RPC_URL=/custom/` sends requests to `/custom/rpc`.
+
+For authenticated RPC, set `TRANSMISSION_RPC_AUTHENTICATION_REQUIRED=true`, `TRANSMISSION_RPC_USERNAME` and `TRANSMISSION_RPC_PASSWORD` on the RSS service. Environment variables can be visible through Docker inspection.

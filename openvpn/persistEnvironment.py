@@ -29,6 +29,8 @@ wanted_variables = {
     'PEER_DNS',
     'PEER_DNS_PIN_ROUTES',
     'OVERRIDE_DNS_ACTIVE',
+    'MODIFY_CHOSEN_CONFIG',
+    'CONFIG_MOD_FAILURE_SCRIPT',
     'CONFIG'
 }
 

@@ -77,6 +77,14 @@ class StartupSettings(unittest.TestCase):
         self.assertEqual(settings["watch-dir"], "/data/True files")
         self.assertEqual(settings["incomplete-dir"], "/data/incomplete")
 
+    def test_empty_directory_overrides_keep_saved_paths_and_defaults(self):
+        self.settings.write_text('{"download_dir":"/saved"}')
+        self.update(TRANSMISSION_DOWNLOAD_DIR="", TRANSMISSION_INCOMPLETE_DIR="",
+                    TRANSMISSION_WATCH_DIR="").check_returncode()
+        self.assertEqual(json.loads(self.settings.read_text()), {
+            "download_dir": "/saved", "incomplete_dir": "/data/incomplete", "watch_dir": "/data/watch",
+        })
+
     def test_corrupt_settings_fail_closed_and_stay_untouched(self):
         for contents in (b'{"rpc-password":"private"', b"null", b"[]", b"\xff", b" "):
             with self.subTest(contents=contents):
@@ -89,17 +97,31 @@ class StartupSettings(unittest.TestCase):
 
     def test_invalid_overrides_do_not_corrupt_settings_or_disable_auth(self):
         original = '{"rpc-authentication-required": true, "rpc-password": "{saved}"}'
-        self.settings.write_text(original)
         for name, value in [
             ("TRANSMISSION_RPC_AUTHENTICATION_REQUIRED", "treu"),
             ("TRANSMISSION_RPC_PORT", "invalid"),
+            ("TRANSMISSION_RPC_PORT", "0"),
+            ("TRANSMISSION_RPC_PORT", "65536"),
+            ("TRANSMISSION_RPC_PORT", "-1"),
             ("TRANSMISSION_RATIO_LIMIT", "NaN"),
             ("TRANSMISSION_UMASK", "0999"),
         ]:
-            with self.subTest(setting=name):
+            with self.subTest(setting=name, value=value):
+                self.settings.write_text(original)
                 result = self.update(**{name: value})
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(name, result.stderr)
+                self.assertEqual(self.settings.read_text(), original)
+
+    def test_rpc_port_range_applies_to_underscore_settings(self):
+        for port in (1, 65535):
+            with self.subTest(port=port):
+                self.settings.write_text('{"rpc_enabled":true}')
+                self.update(TRANSMISSION_RPC_PORT=str(port)).check_returncode()
+                original = self.settings.read_text()
+                self.assertEqual(json.loads(original)["rpc_port"], port)
+                result = self.update(TRANSMISSION_RPC_PORT="65536")
+                self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.settings.read_text(), original)
 
     def test_rpc_password_keeps_special_characters_and_stays_out_of_logs(self):
@@ -116,7 +138,8 @@ class StartupSettings(unittest.TestCase):
 
     def test_legacy_decimal_and_octal_umask(self):
         for previous, override, expected in [
-            (2, "18", 18), (2, "022", 18), ("002", "18", "022"), ("002", "077", "077"),
+            (2, "18", 18), (2, "022", 18), (2, " 022 ", 18),
+            ("002", "18", "022"), ("002", "077", "077"),
         ]:
             with self.subTest(previous=previous, override=override):
                 self.settings.write_text(json.dumps({"umask": previous}))

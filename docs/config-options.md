@@ -18,6 +18,8 @@ Use the [two-line secrets in the Compose example](run-container.md#configure-com
 | `PEER_DNS_PIN_ROUTES` | Controls whether to force traffic to peer DNS through the OpenVPN tunnel. | To disable this default, set `PEER_DNS_PIN_ROUTES=false`. |
 | `OPENVPN_CONFIG_SEQUENTIAL` | Rotate multiple profiles across starts instead of choosing randomly. | `OPENVPN_CONFIG_SEQUENTIAL=true` |
 | `OVERRIDE_DNS` | Use a specific resolver even if the VPN pushes DNS. Number multiple entries with `_1`, `_2` and so on. | `OVERRIDE_DNS_1=10.0.0.53` |
+| `MODIFY_CHOSEN_CONFIG` | Set to `false` to use a complete profile as supplied. Include working paths for credentials and keys. This also disables status comments. | `MODIFY_CHOSEN_CONFIG=false` |
+| `CONFIG_MOD_FAILURE_SCRIPT` | Set to `0` to leave profile status comments alone and skip the failure script while retaining other adjustments. | `CONFIG_MOD_FAILURE_SCRIPT=0` |
 | `CONFIG_MOD_RESOLV_CONF_SCRIPTS` | Remove incompatible provider calls to `/etc/openvpn/update-resolv-conf`. Set to 0 to keep them. | `CONFIG_MOD_RESOLV_CONF_SCRIPTS=1` |
 
 ## Timezone option
@@ -53,9 +55,11 @@ If TRANSMISSION_PEER_PORT_RANDOM_ON_START is enabled then it allows traffic to t
 
 ## Health check option
 
-Docker checks the container every minute. The check verifies the processes, Transmission user, firewall rules, tunnel address and enabled RPC listener. It resolves the host as the restricted user and pings it through the VPN. Choose a host that answers ICMP over the tunnel. A numeric IPv4 address skips DNS verification.
+Docker checks the container every minute. The check verifies the processes, Transmission user, firewall rules, tunnel address and enabled RPC listener. When Privoxy is enabled, it also checks its user and listening port. It resolves the host as the restricted user and pings it through the VPN. Choose a host that answers ICMP over the tunnel. A numeric IPv4 address skips DNS verification.
 
 By default `SELFHEAL=true` stops the container after three consecutive failures. Use a Docker restart policy for automatic recovery. The example Compose file uses `restart: always`. Setting `SELFHEAL=false` leaves the firewall active. Defaults are `SELFHEAL_INTERVAL=1m`, `SELFHEAL_TIMEOUT=30s`, `SELFHEAL_START_PERIOD=0s` and `SELFHEAL_RETRIES=3`.
+
+Invalid watchdog settings stop startup when self-healing is enabled. Use durations ending in `ms`, `s`, `m` or `h`. The interval and timeout must be positive, and the retry count must be a positive integer.
 
 | Variable            | Function                                                           | Example      |
 | ------------------- | ------------------------------------------------------------------ | ------------ |
@@ -106,7 +110,7 @@ Startup applies environment overrides to the saved settings. For example, to man
 
 A full list of variables can be found in the Transmission documentation [here](https://github.com/transmission/transmission/blob/main/docs/Editing-Configuration-Files.md#options).
 
-Startup logs list the overridden setting names and omit their values. Directory settings saved in the UI persist unless you set the corresponding environment variable. Provide writable directories for custom locations. An unreadable or corrupt settings file stops startup. Repair it or move it aside to regenerate the defaults, then check authentication before restarting.
+Startup logs list the overridden setting names and omit their values. Empty download, incomplete and watch directory overrides preserve saved paths or use the defaults on first start. Provide writable directories for custom locations. Set `TRANSMISSION_RPC_PORT` to a port from 1 through 65535. An invalid port override or a corrupt settings file stops startup before replacing the settings. Repair a corrupt file or move it aside to regenerate the defaults, then check authentication before restarting.
 
 For boolean Transmission settings use true/false, yes/no, on/off or 1/0. A leading zero makes `TRANSMISSION_UMASK` octal. For example, `022` and decimal `18` are equivalent.
 

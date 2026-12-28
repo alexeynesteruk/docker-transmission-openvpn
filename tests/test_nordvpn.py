@@ -122,12 +122,21 @@ class NordVPN(unittest.TestCase):
     def test_failed_or_invalid_profile_keeps_last_good_config(self):
         self.profile.write_text("last good")
         for values in [{"CDN_STATUS": "22"}, {"PROFILE": ""}, {"PROFILE": TCP},
+                       {"PROFILE": UDP + "proto tcp-client\n"},
+                       {"PROFILE": UDP.replace("1194", "443 tcp")},
+                       {"PROFILE": UDP.replace("1194", "65536")},
+                       {"PROFILE": UDP.replace("udp", "udp-client")},
                        {"PROFILE": "<html>error</html>"}, {"PROFILE": UDP + "up hook.sh\n"}]:
             with self.subTest(values=values):
                 result = self.configure(NORDVPN_SERVER=HOST, **values)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(self.profile.read_text(), "last good")
                 self.assertFalse(list(self.home.glob(".nordvpn.*")))
+
+    def test_remote_transport_can_match_protocol_and_address_family(self):
+        profile = "client\r\nproto udp4\r\nremote 192.0.2.20 1194 udp4\r\nremote vpn.example ; backup\r\n"
+        result = self.configure(NORDVPN_SERVER=HOST, PROFILE=profile)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_diagnostic_presets(self):
         for preset in ("1", "2", "4"):

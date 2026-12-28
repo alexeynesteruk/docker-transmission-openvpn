@@ -14,6 +14,19 @@ Set `OPENVPN_CONFIG` to a comma-separated list of provider profiles. Random sele
 
 Use a Linux Docker environment with TUN support, nftables and connection tracking. Pass `NET_ADMIN` to the container. If the host supplies a TUN device, map `/dev/net/tun` into the container. Confirm that the NAS account owning the download directories has a matching [UID and GID](config-options.md#user-configuration-options). Avoid host networking.
 
+Before an upgrade, record the current image ID and preserve the NAS deployment settings, private credentials and volume mappings. Back up the configuration while the daemon is stopped. Build from the desired commit with `--build-arg REVISION="$(git rev-parse HEAD)"` and give the image a unique tag. Use the existing Compose project or NAS container manager to recreate only the Transmission service.
+
+Check the new container by name, replacing `transmission` with its name on the NAS.
+
+```sh
+docker inspect --format '{{.Image}} {{.State.Health.Status}} restarts={{.RestartCount}}' transmission
+docker exec transmission printenv REVISION
+docker exec transmission /etc/scripts/healthcheck.sh
+docker exec transmission nft list table inet transmission_vpn
+```
+
+Compare the revision with the full commit ID and check that the restart count stays steady. Verify the saved torrent list and download paths. If the upgrade fails, stop the replacement before restoring the previous image and configuration. Keep the data volumes intact.
+
 ## Podman prerequisites
 
 Use a private Linux network namespace and pass `NET_ADMIN` for routes and nftables. Allow `NET_RAW` for the health probe and `MKNOD` if the container creates its own TUN device. The runtime also needs to support dropping privileges before starting Transmission. Check the [network policy](vpn-networking.md) after startup.

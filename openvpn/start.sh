@@ -90,16 +90,22 @@ if [[ -z ${CHOSEN_OPENVPN_CONFIG} ]]; then
   echo "Running with VPN_CONFIG_SOURCE ${VPN_CONFIG_SOURCE}"
 
   setup=$VPN_PROVIDER_HOME/configure-openvpn.sh
-  if [[ "$VPN_CONFIG_SOURCE" == auto ]]; then
-    if [[ "$VPN_PROVIDER" == custom || "$VPN_PROVIDER" == cyberghost ]]; then
-      echo "Looking for a mounted config in $VPN_PROVIDER_HOME"
-      VPN_CONFIG_SOURCE=custom
-    elif [[ -x $setup && $VPN_PROVIDER != ovpn && $VPN_PROVIDER != vyprvpn ]]; then
-      VPN_CONFIG_SOURCE=internal
-    else
-      VPN_CONFIG_SOURCE=external
-    fi
-  fi
+  case "$VPN_CONFIG_SOURCE" in
+    auto)
+      # An executable installed by a previous external fetch must not turn
+      # that provider into an internal one on the next container start.
+      case "$VPN_PROVIDER" in
+        custom|cyberghost)
+          echo "Looking for a mounted config in $VPN_PROVIDER_HOME"
+          VPN_CONFIG_SOURCE=custom
+          ;;
+        ipvanish|nordvpn|pia) VPN_CONFIG_SOURCE=internal ;;
+        *) VPN_CONFIG_SOURCE=external ;;
+      esac
+      ;;
+    custom|internal|external) ;;
+    *) fatal_error "Unknown VPN config source: $VPN_CONFIG_SOURCE" ;;
+  esac
 
   # Zip archives can lose execute bits. Only make an exception for a setup
   # script just downloaded from the project's default config repository.
@@ -211,7 +217,7 @@ if [[ ! -f $CHOSEN_OPENVPN_CONFIG || ! -s $CHOSEN_OPENVPN_CONFIG ]]; then
   fatal_error "OpenVPN config missing or empty: $CHOSEN_OPENVPN_CONFIG"
 fi
 
-MODIFY_CHOSEN_CONFIG="${MODIFY_CHOSEN_CONFIG:-true}"
+export MODIFY_CHOSEN_CONFIG="${MODIFY_CHOSEN_CONFIG:-true}"
 # The config file we're supposed to use is chosen, modify it to fit this container setup
 if [[ "${MODIFY_CHOSEN_CONFIG,,}" == "true" ]]; then
   profile_dir=${CHOSEN_OPENVPN_CONFIG%/*}
@@ -343,7 +349,10 @@ if [[ -x /scripts/routes-post-start.sh ]]; then
   echo "/scripts/routes-post-start.sh returned $?"
 fi
 
-if [[ ${SELFHEAL:-false} != "false" ]]; then
+if [[ -n $SELFHEAL && ${SELFHEAL,,} != false ]]; then
+  # A failure in the background process would leave the container running
+  # without the requested watchdog. Check its options synchronously.
+  /etc/scripts/selfheal.sh --check-config
   /etc/scripts/selfheal.sh &
 fi
 

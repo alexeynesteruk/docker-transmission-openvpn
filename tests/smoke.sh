@@ -60,11 +60,14 @@ client_options=(-e OPENVPN_PROVIDER=CUSTOM -e SELFHEAL=false -e TRANSMISSION_WEB
 daemon_uid=911
 active_profile=/etc/openvpn/custom/default.ovpn
 if [[ ${2:-static} == pull ]]; then
-  docker exec "$peer" sed -i 's/^tls-client$/client/; /^ifconfig /d' /tmp/default.ovpn
   # A generated, read-only profile exercises the CyberGhost mount path
-  # without loading a real account, endpoint or key.
+  # with relative client credentials. Keep the static case fully inline.
+  docker exec -i -w /tmp "$peer" bash -e <<'PROFILE'
+sed -i 's/^tls-client$/client/; /^ifconfig /d; /^<cert>$/,$d' default.ovpn
+printf 'cert client.crt\nkey client.key\n' >> default.ovpn
+PROFILE
   docker volume create "$profile_volume" >/dev/null
-  docker cp "$peer:/tmp/default.ovpn" - | docker run --rm -i --network none \
+  docker exec -w /tmp "$peer" tar cf - default.ovpn client.crt client.key | docker run --rm -i --network none \
     -v "$profile_volume:/profiles" "$image" tar xf - -C /profiles
   daemon_uid=1000
   client_options=(-e OPENVPN_PROVIDER=CYBERGHOST -e PUID=1000 -e PGID=1000
@@ -109,6 +112,8 @@ docker exec "$client" grep -qs '^; status success' "$active_profile" || {
 }
 if [[ ${2:-static} == pull ]]; then
   docker exec "$client" grep -Fx 'nameserver 10.77.0.1' /etc/resolv.conf
+  docker exec "$client" grep -Fx 'key /etc/openvpn/cyberghost/client.key' "$active_profile"
+  docker exec "$client" grep -Fx 'key client.key' /etc/openvpn/cyberghost/default.ovpn
 else
   docker exec "$client" grep -Fx 'verb 4' "$active_profile"
   docker exec "$client" bash -ec '

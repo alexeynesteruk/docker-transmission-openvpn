@@ -42,11 +42,25 @@ nordvpn_recommend() (
 )
 
 nordvpn_check_profile() {
-  # Stock NordVPN profiles should not install scripts or load other files.
-  local hooks='config|plugin|script-security|up|down|route-up|route-pre-down|ipchange|tls-verify|iproute'
-  grep -Eq "^[[:space:]]*proto[[:space:]]+$2(-client)?([[:space:]]|$)" "$1" &&
-    grep -Eq '^[[:space:]]*remote[[:space:]]+[a-zA-Z0-9.:_-]+' "$1" &&
-    ! grep -Eq "^[[:space:]]*(--)?($hooks)([[:space:]]|$)" "$1"
+  # A later proto directive or a per-remote transport can override the first.
+  awk -v transport="$2" '
+    function matches(proto) {
+      return transport == "udp" ? proto ~ /^udp[46]?$/ : proto ~ /^tcp[46]?(-client)?$/
+    }
+    { sub(/\r$/, ""); sub(/[[:space:]]+[#;].*$/, ""); sub(/^--/, "", $1) }
+    $1 == "proto" {
+      if (NF != 2 || !matches($2)) invalid = 1
+      protocol = 1
+    }
+    $1 == "remote" {
+      if ($2 !~ /^[a-zA-Z0-9.:_-]+$/ || NF > 4 ||
+          (NF >= 3 && ($3 !~ /^[0-9]+$/ || $3 < 1 || $3 > 65535)) ||
+          (NF == 4 && !matches($4))) invalid = 1
+      remote = 1
+    }
+    $1 ~ /^(config|plugin|script-security|up|down|route-up|route-pre-down|ipchange|tls-verify|iproute)$/ { invalid = 1 }
+    END { exit !(protocol && remote && !invalid) }
+  ' "$1"
 }
 
 nordvpn_configure() {

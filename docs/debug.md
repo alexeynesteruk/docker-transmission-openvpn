@@ -22,6 +22,9 @@ docker compose exec transmission nft list table inet transmission_vpn
 | Symptom | What to check |
 | --- | --- |
 | Profile missing or invalid | Check the provider name, profile filename and read-only mount. `OPENVPN_CONFIG` omits the extension. |
+| `Unknown VPN config source` | Set `VPN_CONFIG_SOURCE` to `auto`, `internal`, `external` or `custom`. See [profile selection](supported-providers.md#offline-restarts). |
+| `Invalid SELFHEAL_` setting | Check the duration suffixes and retry count in the [watchdog settings](config-options.md#health-check-option). Invalid settings prevent startup. |
+| `PIA failed to bind the requested port` | Check [PIA port forwarding](provider-specific.md#private-internet-access) separately from tunnel health. |
 | `AUTH_FAILED` | Verify the provider's OpenVPN service credentials. Check that `openvpn_creds` contains the username first and password second. |
 | `Host networking is unsupported` | Use an isolated bridge and publish only the required ports. |
 | Cannot open TUN or install the VPN firewall | Check `NET_ADMIN`, `/dev/net/tun` and Linux kernel support for nftables and connection tracking. Transmission stays stopped if its rules cannot be installed. |
@@ -30,6 +33,7 @@ docker compose exec transmission nft list table inet transmission_vpn
 | `DNS resolution failed for Transmission` | Check `/etc/resolv.conf` and the route to the nameserver. Configure VPN DNS if only the Docker stub is present. |
 | `VPN connectivity check failed` | Choose an ICMP target reachable over the VPN. A numeric IPv4 target skips the DNS check. |
 | UI unavailable | Check that the published port matches the internal RPC port and that the host binding and LAN route allow the client. See [networking](vpn-networking.md#local-web-ui-and-rpc). |
+| `Privoxy is not listening` or `Unexpected Privoxy user` | Check the [proxy configuration](web-proxy.md), the listening port and the service account. |
 | Cannot write downloads | Check the actual UID and GID, directory ownership, permissions and parent directory traversal. Avoid recursive changes to shared data. |
 
 ## Check access without printing secrets
