@@ -79,4 +79,4 @@ git rev-parse HEAD
 docker compose exec -T transmission printenv REVISION
 ```
 
-The hashes should match if the service was just built from this checkout. An empty value means the image has no recorded revision. If the values differ, check the Compose project, the image tag and when the container was recreated. The revision identifies the source used for the build. Use the [network checks](vpn-networking.md#verify-the-running-service) to verify the VPN separately.
+The hashes should match if the service was just built from this checkout. An empty value means the image has no recorded revision. If the values differ, [compare the changes since deployment](maintenance.md#when-the-revisions-differ) and check the Compose project and image tag. Use the [network checks](vpn-networking.md#verify-the-running-service) to verify the VPN separately.

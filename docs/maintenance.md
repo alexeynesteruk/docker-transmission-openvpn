@@ -47,7 +47,7 @@ For a full package refresh, use `docker build --pull --no-cache` for each [image
 
 After resolving a merge, check that the firewall runs before the daemon starts, that local credentials remain excluded, and that provider and DNS changes keep the tunnel restrictions intact. Run the [isolated outage tests](vpn-networking.md#verify-the-running-service) before deploying network changes.
 
-After pushing, fetch `origin` again and repeat both comparisons. Check the latest commit in [GitHub Actions](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions). The image workflow exercises the regression tests, VPN lifecycle and sidecars. The documentation workflow checks the site and internal anchors without creating a publishing branch.
+Run the [image and regression tests](https://github.com/alexeynesteruk/docker-transmission-openvpn#build-and-test-this-fork) for code changes and the [strict documentation build](https://github.com/alexeynesteruk/docker-transmission-openvpn#build-the-documentation) for documentation changes. After pushing, fetch `origin` again and repeat both comparisons. If [GitHub Actions](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions) is enabled, check the commit shown on each run. A previous green run can refer to an older revision, especially when a workflow filters by path.
 
 ## Inspect branches and worktrees
 
@@ -63,3 +63,16 @@ gh pr list --repo alexeynesteruk/docker-transmission-openvpn --state open
 ## Check the deployment
 
 A Git push changes the repository. To apply a new image, [build and recreate the service](run-container.md#build-and-verify), then [check the running revision](run-container.md#verify-the-deployed-revision) and the [active firewall](vpn-networking.md#verify-the-running-service).
+
+### When the revisions differ
+
+Read `REVISION` from the running container. In a clean checkout of the target branch, compare that commit with `HEAD`. Replace the example hash with the value you recorded.
+
+```sh
+deployed=4ad6a67beddc68e74d36796f62b0c4cb446918d4
+git diff --name-status "$deployed" HEAD
+```
+
+If the only changes are Markdown guides or site configuration, keep the running image. Changes to the Dockerfile, build context or startup scripts warrant a new build. Review Compose, mounted profiles and host-specific changes separately. If the revision is empty or unknown, check the deployment record and image ID before drawing a conclusion.
+
+Record both the source revision and image ID for each deployment. Base tags, package repositories and UI downloads can change between builds of the same commit. A local NAS build can also include changes outside Git.

@@ -12,11 +12,20 @@ Set `OPENVPN_CONFIG` to a comma-separated list of provider profiles. Random sele
 
 ## Run on a NAS
 
-Use a Linux Docker environment with TUN support, nftables and connection tracking. Pass `NET_ADMIN` to the container. If the host supplies a TUN device, map `/dev/net/tun` into the container. Confirm that the NAS account owning the download directories has a matching [UID and GID](config-options.md#user-configuration-options). Avoid host networking.
+The image built from this repository requires a private Docker network namespace, `NET_ADMIN`, TUN, nftables and connection tracking. Map `/dev/net/tun` if the host supplies it. Confirm the [UID and GID](config-options.md#user-configuration-options) of the account that owns the downloads.
 
-Before an upgrade, record the current image ID and preserve the NAS deployment settings, private credentials and volume mappings. Back up the configuration while the daemon is stopped. Build from the desired commit with `--build-arg REVISION="$(git rev-parse HEAD)"` and give the image a unique tag. Use the existing Compose project or NAS container manager to recreate only the Transmission service.
+**Check the host kernel before replacing a working installation.** Some NAS kernels, including older Synology DSM kernels, lack the nftables features used by the [VPN firewall](config-options.md#vpn-kill-switch). Installing the `nft` command in the image cannot add kernel support. Use a compatible Linux host or VM. If your installation already uses a custom firewall build, preserve its build files and use its own firewall checks. This repository provides no automatic fallback to legacy iptables.
 
-Check the new container by name, replacing `transmission` with its name on the NAS.
+### Preserve the queue
+
+1. Record the current image ID, tag, Compose project, volume mappings and download paths. Save the deployment settings and credentials privately.
+2. Build from a clean checkout with `--build-arg REVISION="$(git rev-parse HEAD)"` and a unique tag. Keep the previous image locally. Use [isolated tests](vpn-networking.md#verify-the-running-service) for outage checks. A second live VPN session can displace the first.
+3. Stop the old daemon cleanly. Back up `/config` and any legacy `/data/transmission-home`, including the `torrents` and `resume` directories. A state backup does not include media on separate mounts.
+4. Recreate only the Transmission service in the existing project. Keep any retired stack and its startup tasks disabled. Two daemons must never share the same queue or downloads.
+
+### Verify the replacement
+
+For the image built from this repository, replace `transmission` with the actual container name.
 
 ```sh
 docker inspect --format '{{.Image}} {{.State.Health.Status}} restarts={{.RestartCount}}' transmission
@@ -25,7 +34,13 @@ docker exec transmission /etc/scripts/healthcheck.sh
 docker exec transmission nft list table inet transmission_vpn
 ```
 
-Compare the revision with the full commit ID and check that the restart count stays steady. Verify the saved torrent list and download paths. If the upgrade fails, stop the replacement before restoring the previous image and configuration. Keep the data volumes intact.
+Compare the revision with the [intended build](maintenance.md#when-the-revisions-differ). Check that the container stays healthy across multiple checks and the restart count stays steady. If you use PIA, [check forwarding separately](provider-specific.md#check-pia-forwarding).
+
+Compare the queue and saved locations with the pre-upgrade record. Check access as the daemon user. If a single entry reports [missing data](debug.md#transmission-reports-no-data-found), keep it stopped while you check its path.
+
+### Roll back an upgrade
+
+Stop the replacement and save the current state before restoring the previous image and deployment settings. Keep the data mounts intact. Restoring an old queue can discard newer progress, so use the saved state only if the current state is damaged or incompatible. Repeat the firewall, health and queue checks after rollback.
 
 ## Podman prerequisites
 

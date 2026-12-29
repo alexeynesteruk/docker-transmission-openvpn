@@ -21,6 +21,26 @@ After PIA confirms the binding, the updater sets the Transmission peer port and 
 
 If the log shows `PIA failed to bind the requested port`, check that the region supports forwarding and the tunnel is working. After correcting the cause, restart the service and look for `PIA reserved port`. A healthy VPN check alone does not confirm port forwarding.
 
+### Check PIA forwarding
+
+With RPC and automatic forwarding enabled, check the updater process and the latest messages for the running Compose service.
+
+```sh
+docker compose exec -T transmission sh -ec '
+  pid=$(cat /run/transmission-port-updater.pid)
+  cat "/proc/$pid/comm"
+'
+docker compose logs --no-log-prefix transmission 2>&1 |
+  grep -E 'PIA reserved port|Retrying PIA port binding|PIA failed to bind|Transmission RPC did not become ready' |
+  tail -n 10
+```
+
+The first command should print `update-port.sh`. A missing PID file, missing process or different process name means the expected updater is absent. An earlier reservation message can still appear in the logs.
+
+Compare the latest `PIA reserved port` **since the current connection started** with the peer port in Transmission's network settings. A new reservation can change the number. Successful renewals of the same binding are silent. Check for errors before restarting the service.
+
+The peer port belongs to the VPN connection. Leave that port unpublished on the host and router. The web UI and RPC use a [separate port](vpn-networking.md#local-web-ui-and-rpc).
+
 ## VyprVPN
 
 Profiles come from the external config repository. Set `OPENVPN_CONFIG` to a profile name such as `United Kingdom`. An omitted name selects a random profile if the provider has no default. Legacy names ending in `-128` or `-256` fall back to the matching unsuffixed profile.

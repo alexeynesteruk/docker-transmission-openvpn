@@ -1,8 +1,5 @@
 # Transmission with OpenVPN
 
-[![Image checks](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/docker-image-builds.yml/badge.svg?branch=master)](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/docker-image-builds.yml)
-[![Documentation](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/mkdocs.yml/badge.svg?branch=master)](https://github.com/alexeynesteruk/docker-transmission-openvpn/actions/workflows/mkdocs.yml)
-
 Transmission starts after OpenVPN connects. A mandatory kernel firewall limits
 outbound traffic from Transmission and the optional Privoxy proxy to the VPN.
 If the tunnel or route fails, the local UI can keep responding while internet
@@ -26,6 +23,8 @@ The [v5.5.2 upstream merge](https://github.com/alexeynesteruk/docker-transmissio
 | --- | --- |
 | Check whether GitHub has all parent commits | [Compare the fork with upstream](docs/maintenance.md#compare-the-fork-with-upstream) |
 | Confirm which build is running | [Verify the deployed revision](docs/run-container.md#verify-the-deployed-revision) |
+| Upgrade a NAS and keep the existing queue | [Check host support, mounts and rollback](docs/tips-tricks.md#run-on-a-nas) |
+| Check the PIA updater and assigned peer port | [Check PIA forwarding](docs/provider-specific.md#check-pia-forwarding) |
 | Check what happens during a VPN outage | [Run isolated outage tests](docs/vpn-networking.md#verify-the-running-service) |
 | Configure Transmissionic, logs or file limits | [Configuration options](docs/config-options.md#alternative-web-uis) |
 | Start after a provider repository outage | [Offline profiles](docs/supported-providers.md#offline-restarts) |
@@ -40,6 +39,8 @@ The [v5.5.2 upstream merge](https://github.com/alexeynesteruk/docker-transmissio
 ## Build and test this fork
 
 Build locally to use the changes in this repository. The published `haugene` images follow the upstream project.
+
+GitHub Actions was disabled on this fork at the [December 28 verification](UPSTREAM_REVIEW.md#verification-on-december-28-2026). Run the checks below locally unless you can confirm a workflow run for your commit.
 
 ```sh
 docker build --pull -t local/transmission:test .
@@ -62,7 +63,7 @@ git ls-files -z openvpn transmission scripts privoxy tests | \
   bash -ec 'cd /tmp && tar xf - && python3 -m unittest discover -s tests -v'
 ```
 
-Image publishing from a fork requires the `DOCKERHUB_NAMESPACE` repository variable and the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets. Pull requests run verification only.
+With Actions enabled, image publishing from a fork requires the `DOCKERHUB_NAMESPACE` repository variable and the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets. Pull requests run verification only.
 
 ## Build the documentation
 

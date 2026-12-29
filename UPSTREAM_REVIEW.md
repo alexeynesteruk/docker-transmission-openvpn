@@ -12,6 +12,12 @@ The [image verification run](https://github.com/alexeynesteruk/docker-transmissi
 
 **Revoke the exposed CyberGhost client key** with the provider and [mount a fresh profile](docs/provider-specific.md#cyberghost). Deleting the profile from the working tree and excluding it from Docker builds leaves the key in the published Git history. This review did not revoke credentials or rewrite history.
 
+## Verification on December 28, 2026
+
+At [`4ad6a67be`](https://github.com/alexeynesteruk/docker-transmission-openvpn/commit/4ad6a67beddc68e74d36796f62b0c4cb446918d4), the fork was six commits ahead of `upstream/master` and zero behind. This update refreshed container packages, added bounded retries for PIA port binding and tightened provider, firewall, watchdog and RSS checks.
+
+GitHub Actions was disabled on the fork. Local checks passed all 74 unit tests, both isolated OpenVPN outage scenarios, the Nginx and RSS integration tests and the strict documentation build. The [maintenance guide](docs/maintenance.md#verify-an-update) explains how to repeat these checks. Verify each deployment separately.
+
 ## History before the merge
 
 The original common ancestor was `51e5f1bcb` from 3 December 2022. The fork added two CyberGhost profile commits and then the firewall and documentation update. The following counts are historical.

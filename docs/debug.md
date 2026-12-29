@@ -47,6 +47,12 @@ docker compose exec transmission cat /etc/resolv.conf
 
 Adjust the paths for a custom download directory or legacy home. If the startup log reports an invalid settings file, stop the service, back up the home directory and repair the JSON or restore a known good backup. Confirm RPC authentication before exposing the UI again.
 
+## Transmission reports “No data found!”
+
+Leave the affected torrent stopped. Compare its saved location with the actual file path **inside the container**. Check the bind mount, filename, capitalization and read access as the daemon user. A changed mount can affect many entries at once. If only one entry fails, check whether a media manager moved or renamed its files.
+
+If the data belongs in a separate library, leave it there. A matching filename and size alone cannot establish that the contents match. To resume seeding intentionally, point Transmission at the existing data without moving it, then verify the local data before starting the torrent. Keep the entry stopped if verification fails.
+
 ## Report a problem
 
 Include the image revision, Docker version, host kernel, provider name, failed step and a short, redacted log excerpt. Remove passwords, keys, tokens, signed URLs and private network details. Never attach the full Compose output, environment dump, `/config` directory or an unredacted VPN profile.
